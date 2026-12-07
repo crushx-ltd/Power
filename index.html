@@ -362,7 +362,7 @@ m => m
 
     <div>
       <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mb-1 uppercase">Model</label>
-      <input id="modelInput" type="text" placeholder="nvidia/nemotron-3-ultra-550b-a55b:free"
+      <input id="modelInput" type="text" placeholder="openrouter/free"
         class="glow-border-focus w-full px-3 py-2 rounded border border-[rgba(124, 58, 237,0.25)] bg-[#FFFFFF] text-sm outline-none text-[#111827] font-data">
     </div>
 
@@ -760,7 +760,7 @@ m => m
   /* ---------------- Hardcoded API Key ---------------- */
   /* Keys are stored AES-GCM encrypted; they are unlocked with a password at startup and kept in memory only. */
   const VAULT = "5bHACYuYYeoZ5HiY0WqWWwEZ37D6m2Lg5IAhAT4gE88k/xrqVQQGgNe10GnQcrPDWhOC0j6UOD3mo7VDvY9Yx/WBj4A3jK+C90oCZlHmYsNF5Bmj7BCemzCcYhkPG5dirw0R6Ns827cZEiM1TmxCWoT2ab/Gu4mofX+7Elw8dAxdhpt2V/Xm6Pa+W7m1JJPKdj4uGB/S0Gvpi05nz29yvG5RIY3Htg==";
-  const DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free";
+  const DEFAULT_MODEL = "openrouter/free";
 
   const DEFAULT_WEATHER_KEY = "";
   const DEFAULT_EMAILJS = { service: "service_is8xwwk", template: "template_mz4ebts", key: "eQw2CA5uTPS70APv0" };
@@ -825,7 +825,7 @@ m => m
     reminders: lsGet("uac_reminders", []),
     replyTo: lsGet("uac_replyTo", ""),
     emailjs: withEmailjsDefaults(lsGet("uac_emailjs", null)),
-    model: (function(){ var m = lsGet("uac_model", ""); return (!m || m === "openrouter/free") ? DEFAULT_MODEL : m; })(),
+    model: (function(){ var m = lsGet("uac_model", ""); return (!m || m === "nvidia/nemotron-3-ultra-550b-a55b:free") ? DEFAULT_MODEL : m; })(),
     maxTokens: lsGet("uac_maxTokens", 2048),
     systemPrompt: migrateSystemPrompt(lsGet("uac_systemPrompt", "")),
     darkMode: lsGet("uac_darkMode", false),
