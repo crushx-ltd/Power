@@ -982,7 +982,15 @@ m => m
       if (typeof marked !== "undefined" && marked.parse) {
         return marked.parse(text || "");
       }
-      return escapeHtml(text || "").replace(/\n/g, "<br>");
+      var parts = String(text || "").split(/```/);
+      return parts.map(function (seg, i) {
+        if (i % 2 === 1) {
+          var nl = seg.indexOf("\n"), lang = "", body = seg;
+          if (nl !== -1 && /^[\w+-]*$/.test(seg.slice(0, nl).trim())) { lang = seg.slice(0, nl).trim(); body = seg.slice(nl + 1); }
+          return '<pre><code class="language-' + lang + '">' + escapeHtml(body.replace(/\n$/, "")) + "</code></pre>";
+        }
+        return escapeHtml(seg).replace(/\n/g, "<br>");
+      }).join("");
     } catch (e) {
       return escapeHtml(text || "");
     }
@@ -1743,6 +1751,75 @@ m => m
     return { text: text.replace(/\n{3,}/g, "\n\n").trim(), actions: actions };
   }
 
+
+  /* ---------------- Code blocks: copy / download / live preview ---------------- */
+  const CODE_EXT = { html: "html", htm: "html", css: "css", javascript: "js", js: "js", typescript: "ts", ts: "ts", json: "json", python: "py", py: "py", java: "java", c: "c", cpp: "cpp", php: "php", sql: "sql", bash: "sh", sh: "sh", xml: "xml", markdown: "md", md: "md", jsx: "jsx", tsx: "tsx", yaml: "yml", yml: "yml", text: "txt" };
+  function codeLooksLikeHtml(lang, code) {
+    return lang === "html" || lang === "htm" || /^\s*<!doctype html|^\s*<html[\s>]/i.test(code);
+  }
+  function openPreview(code) {
+    let ov = document.getElementById("codePreviewOverlay");
+    if (ov) ov.remove();
+    ov = document.createElement("div");
+    ov.id = "codePreviewOverlay";
+    ov.style.cssText = "position:fixed;inset:0;z-index:9000;background:#fff;display:flex;flex-direction:column";
+    const bar = document.createElement("div");
+    bar.style.cssText = "display:flex;align-items:center;gap:8px;padding:10px 12px;background:#F5F0FF;border-bottom:1px solid rgba(124,58,237,.2);font-family:Inter,sans-serif";
+    const t = document.createElement("div");
+    t.textContent = "Live preview"; t.style.cssText = "flex:1;font-weight:600;color:#4C1D95;font-size:14px";
+    const close = document.createElement("button");
+    close.textContent = "Close"; close.style.cssText = "padding:6px 14px;border:0;border-radius:8px;color:#fff;font-weight:600;background:linear-gradient(135deg,#7C3AED,#EC4899)";
+    close.addEventListener("click", () => ov.remove());
+    bar.appendChild(t); bar.appendChild(close);
+    const fr = document.createElement("iframe");
+    fr.setAttribute("sandbox", "allow-scripts allow-forms allow-modals allow-popups");
+    fr.style.cssText = "flex:1;width:100%;border:0;background:#fff";
+    fr.srcdoc = code;
+    ov.appendChild(bar); ov.appendChild(fr);
+    document.body.appendChild(ov);
+  }
+  function enhanceCodeBlocks(root) {
+    root.querySelectorAll("pre").forEach((pre) => {
+      if (pre.dataset.enhanced) return;
+      const codeEl = pre.querySelector("code");
+      if (!codeEl) return;
+      pre.dataset.enhanced = "1";
+      const code = codeEl.textContent;
+      const m = /language-([\w+-]+)/.exec(codeEl.className || "");
+      const lang = m ? m[1].toLowerCase() : "";
+      const isHtml = codeLooksLikeHtml(lang, code);
+      const bar = document.createElement("div");
+      bar.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px;align-items:center";
+      const mk = (label, fn) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.textContent = label;
+        b.style.cssText = "padding:4px 10px;border-radius:8px;border:1px solid rgba(124,58,237,.35);background:#fff;color:#7C3AED;font-size:12px;font-weight:600";
+        b.addEventListener("click", () => fn(b));
+        bar.appendChild(b);
+      };
+      const tag = document.createElement("span");
+      tag.textContent = (lang || "code").toUpperCase();
+      tag.style.cssText = "font-size:11px;color:#8B7BAE;margin-right:4px";
+      bar.appendChild(tag);
+      if (isHtml) mk("▶ Preview", () => openPreview(code));
+      mk("Copy", (b) => {
+        const done = () => { b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1500); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done, done); else done();
+      });
+      mk("Download", () => {
+        const ext = isHtml ? "html" : (CODE_EXT[lang] || "txt");
+        const blob = new Blob([code], { type: "text/plain" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = (isHtml ? "index" : "code") + "." + ext;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      });
+      pre.parentNode.insertBefore(bar, pre);
+      pre.style.overflowX = "auto";
+    });
+  }
+
   // Renders an assistant message: markdown text + (when finished) action cards
   function paintAssistant(bubble, content, streaming, msg, allowAuto) {
     const pm = parseMood(content);
@@ -1753,6 +1830,7 @@ m => m
       setAvatar(rowEl.firstElementChild, pm.mood);
     }
     bubble.innerHTML = renderMarkdownSafe(parsed.text);
+    if (!streaming) enhanceCodeBlocks(bubble);
     if (!streaming) {
       parsed.actions.forEach((a, i) =>
         bubble.appendChild(buildActionCard(a, { msg: msg || null, idx: i, auto: !!allowAuto }))
@@ -2231,10 +2309,21 @@ m => m
 
   function buildApiMessages(chat, toolContext, exclude) {
     let sys = (chat.systemPrompt && chat.systemPrompt.trim()) || state.systemPrompt || "";
+    (function () {
+      var now = new Date(), tz = "";
+      try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (_) {}
+      var line = "CURRENT DATE AND TIME (live, from the user's device clock): " +
+        now.toLocaleDateString([], { weekday: "long", year: "numeric", month: "long", day: "numeric" }) + ", " +
+        now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" }) +
+        (tz ? " (" + tz + ")" : "") + ". Use this whenever the user asks about the date, day or time, or says today, tomorrow or now. Never say you cannot access the date or time.";
+      sys = (sys ? sys + "\n\n" : "") + line;
+    })();
     let lastUser = "";
     for (let i = chat.messages.length - 1; i >= 0; i--) {
       if (chat.messages[i].role === "user") { lastUser = chat.messages[i].content; break; }
     }
+    sys = (sys ? sys + "\n\n" : "") +
+      "CODING ABILITY: You CAN write code and build websites, web apps, games, landing pages, scripts and more. Never refuse or say you can't. When asked for a website or web app, reply with ONE complete, working, single-file HTML document inside a single ```html code block (all CSS in <style>, all JavaScript in <script>, mobile-friendly with a viewport meta tag, no placeholders or 'rest of code here'). Use only inline code or CDN scripts and inline SVG or emoji for graphics, no local files. Before the code give one short line, after it two short lines on how to use it. The app shows Preview, Copy and Download buttons under every code block.";
     if (AGENT_INTENT.test(lastUser)) {
       sys = (sys ? sys + "\n\n" : "") + buildAgentInstructions();
     }
@@ -2301,7 +2390,7 @@ m => m
             return (lu && lu.images && lu.images.length) ? "openrouter/free" : (state.model || DEFAULT_MODEL);
           })(),
           messages: buildApiMessages(chat, tools && tools.context, assistantMsg),
-          max_tokens: state.maxTokens || 2048,
+          max_tokens: state.maxTokens || 6000,
           stream: true
         }),
         signal: abortController.signal
