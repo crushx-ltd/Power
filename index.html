@@ -225,7 +225,7 @@
 </style>
 </head>
 
-<body class="hud-bg text-[#111827] font-body">
+m => m
 <div id="moodMedia"></div>
 <canvas id="moodBg"></canvas>
 
@@ -362,7 +362,7 @@
 
     <div>
       <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mb-1 uppercase">Model</label>
-      <input id="modelInput" type="text" placeholder="openrouter/free"
+      <input id="modelInput" type="text" placeholder="nvidia/nemotron-3-ultra-550b-a55b:free"
         class="glow-border-focus w-full px-3 py-2 rounded border border-[rgba(124, 58, 237,0.25)] bg-[#FFFFFF] text-sm outline-none text-[#111827] font-data">
     </div>
 
@@ -382,7 +382,7 @@
 
     <div>
       <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mb-1 uppercase">Weather API Key (OpenWeatherMap)</label>
-      <input id="weatherKeyInput" type="text" autocomplete="off" placeholder="OpenWeatherMap API key"
+      <input id="weatherKeyInput" type="password" autocomplete="off" placeholder="OpenWeatherMap API key"
         class="glow-border-focus w-full px-3 py-2 rounded border border-[rgba(124, 58, 237,0.25)] bg-[#FFFFFF] text-sm outline-none text-[#111827] font-data">
       <p class="text-xs text-[#8B7BAE] mt-1">Used for live weather. Paste your key here (saved only in this browser).</p>
     </div>
@@ -758,8 +758,9 @@
   }
 
   /* ---------------- Hardcoded API Key ---------------- */
-  /* WARNING: This key is visible to anyone who views this page's source. */
-  const HARDCODED_API_KEY = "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";
+  /* Keys are stored AES-GCM encrypted; they are unlocked with a password at startup and kept in memory only. */
+  const VAULT = "5bHACYuYYeoZ5HiY0WqWWwEZ37D6m2Lg5IAhAT4gE88k/xrqVQQGgNe10GnQcrPDWhOC0j6UOD3mo7VDvY9Yx/WBj4A3jK+C90oCZlHmYsNF5Bmj7BCemzCcYhkPG5dirw0R6Ns827cZEiM1TmxCWoT2ab/Gu4mofX+7Elw8dAxdhpt2V/Xm6Pa+W7m1JJPKdj4uGB/S0Gvpi05nz29yvG5RIY3Htg==";
+  const DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free";
 
   const DEFAULT_WEATHER_KEY = "";
   const DEFAULT_EMAILJS = { service: "service_is8xwwk", template: "template_mz4ebts", key: "eQw2CA5uTPS70APv0" };
@@ -809,8 +810,8 @@
 
   /* ---------------- State ---------------- */
   let state = {
-    apiKey: lsGet("uac_apiKey", "") || HARDCODED_API_KEY,
-    weatherKey: lsGet("uac_weatherKey", DEFAULT_WEATHER_KEY) || DEFAULT_WEATHER_KEY,
+    apiKey: "",
+    weatherKey: "",
     contacts: lsGet("uac_contacts", ""),
     autoSend: lsGet("uac_autoSend2", true) !== false,
     smsKey: lsGet("uac_smsKey", "textbelt") || "textbelt",
@@ -824,7 +825,7 @@
     reminders: lsGet("uac_reminders", []),
     replyTo: lsGet("uac_replyTo", ""),
     emailjs: withEmailjsDefaults(lsGet("uac_emailjs", null)),
-    model: lsGet("uac_model", "openrouter/free"),
+    model: (function(){ var m = lsGet("uac_model", ""); return (!m || m === "openrouter/free") ? DEFAULT_MODEL : m; })(),
     maxTokens: lsGet("uac_maxTokens", 2048),
     systemPrompt: migrateSystemPrompt(lsGet("uac_systemPrompt", "")),
     darkMode: lsGet("uac_darkMode", false),
@@ -839,8 +840,6 @@
   function persist() {
     lsSet("uac_model", state.model);
     lsSet("uac_maxTokens", state.maxTokens);
-    lsSet("uac_weatherKey", state.weatherKey);
-    lsSet("uac_apiKey", state.apiKey);
     lsSet("uac_contacts", state.contacts);
     lsSet("uac_autoSend2", state.autoSend);
     lsSet("uac_smsKey", state.smsKey);
@@ -1169,7 +1168,7 @@
   });
 
   el("saveSettingsBtn").addEventListener("click", () => {
-    state.model = modelInput.value.trim() || "openrouter/free";
+    state.model = modelInput.value.trim() || DEFAULT_MODEL;
     const parsedMaxTokens = parseInt(maxTokensInput.value, 10);
     state.maxTokens = (!isNaN(parsedMaxTokens) && parsedMaxTokens > 0) ? Math.min(parsedMaxTokens, 65536) : 2048;
     state.weatherKey = weatherKeyInput.value.trim() || DEFAULT_WEATHER_KEY;
@@ -2085,6 +2084,70 @@
     handleSend();
   });
 
+
+  /* ---------------- Chat command: "upload this on youtube" ---------------- */
+  const YT_CMD = /\byou\s?tube\b/i, YT_ACT = /\b(upload|post|publish|share|put)\b/i;
+  function ytImageToVideo(dataUri, secs) {
+    return new Promise((resolve, reject) => {
+      if (!window.MediaRecorder) { reject(new Error("This browser can't turn a picture into a video (no MediaRecorder).")); return; }
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, 1080 / Math.max(img.width, img.height));
+        const w = Math.max(2, Math.round(img.width * scale / 2) * 2), hh = Math.max(2, Math.round(img.height * scale / 2) * 2);
+        const cv = document.createElement("canvas"); cv.width = w; cv.height = hh;
+        const ctx = cv.getContext("2d");
+        const draw = () => ctx.drawImage(img, 0, 0, w, hh);
+        draw();
+        let rec;
+        try {
+          const stream = cv.captureStream(30);
+          const mt = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find(t => MediaRecorder.isTypeSupported(t)) || "";
+          rec = new MediaRecorder(stream, mt ? { mimeType: mt, videoBitsPerSecond: 2500000 } : undefined);
+        } catch (e) { reject(new Error("Couldn't start video recording: " + e.message)); return; }
+        const parts = [];
+        rec.ondataavailable = (e) => { if (e.data && e.data.size) parts.push(e.data); };
+        rec.onstop = () => {
+          clearInterval(tick);
+          const blob = new Blob(parts, { type: "video/webm" });
+          resolve({ file: new File([blob], "image-post.webm", { type: "video/webm" }), w: w, h: hh });
+        };
+        const tick = setInterval(draw, 100);
+        rec.start(500);
+        setTimeout(() => rec.stop(), secs * 1000);
+      };
+      img.onerror = () => reject(new Error("Couldn't read that picture."));
+      img.src = dataUri;
+    });
+  }
+  function ytGrab(text, names) {
+    const re = new RegExp("(?:^|\\n|[.,;]\\s)\\s*(?:" + names + ")\\s*[:=-]\\s*([\\s\\S]*?)(?=(?:\\n|[.;]\\s)\\s*(?:title|description|desc|tags?|hashtags?)\\s*[:=-]|$)", "i");
+    const m = re.exec(text); return m ? m[1].trim() : "";
+  }
+  async function ytFromChat(text, imgs) {
+    const title = ytGrab(text, "title"), desc = ytGrab(text, "description|desc"), tags = ytGrab(text, "tags?|hashtags?");
+    ytOpenModal();
+    ytTitleInput.value = title.slice(0, 100);
+    ytDescInput.value = desc;
+    ytTagsInput.value = tags ? ytCleanTags(tags.replace(/#/g, "").split(/[,\s]+/)).join(", ") : "";
+    ytUpdateCounters();
+    let note = "";
+    if (imgs.length) {
+      const dataUri = imgs[0];
+      const r = await ytImageToVideo(dataUri, 6);
+      ytImageSource = { file: r.file, url: dataUri, dur: 6, w: r.w, h: r.h };
+      const dt = new DataTransfer(); dt.items.add(r.file);
+      ytFileInput.files = dt.files;
+      ytFileInput.dispatchEvent(new Event("change"));
+      note = "I turned your picture into a 6-second video (YouTube only accepts videos, not image posts). ";
+    } else if (!ytFile) {
+      note = "Pick your video in the panel. ";
+    }
+    const missing = [!title && "title", !desc && "description", !tags && "tags"].filter(Boolean);
+    note += missing.length ? "I'm writing the missing " + missing.join(", ") + " with AI. " : "I used your title, description and tags. ";
+    note += "Tap Connect YouTube (first time only), review, then tap Upload to YouTube. YouTube needs you to confirm each upload.";
+    return note;
+  }
+
   async function handleSend() {
     hideError();
     if (isStreaming) return;
@@ -2128,6 +2191,15 @@
       renderChatList();
       renderMessages();
       voiceAfterReply(remReply);
+      return;
+    }
+
+    if (YT_CMD.test(text) && YT_ACT.test(text)) {
+      let ytReply;
+      try { ytReply = await ytFromChat(text, imgs); }
+      catch (e) { ytReply = "Couldn't prepare the YouTube upload: " + ((e && e.message) || "unknown error"); }
+      chat.messages.push({ role: "assistant", content: ytReply });
+      persist(); renderChatList(); renderMessages(); voiceAfterReply(ytReply);
       return;
     }
 
@@ -2223,7 +2295,11 @@
           "X-Title": "Universal AI Chat"
         },
         body: JSON.stringify({
-          model: state.model || "openrouter/free",
+          model: (function () {
+            var lu = null;
+            for (var i = chat.messages.length - 1; i >= 0; i--) { if (chat.messages[i].role === "user") { lu = chat.messages[i]; break; } }
+            return (lu && lu.images && lu.images.length) ? "openrouter/free" : (state.model || DEFAULT_MODEL);
+          })(),
           messages: buildApiMessages(chat, tools && tools.context, assistantMsg),
           max_tokens: state.maxTokens || 2048,
           stream: true
@@ -4015,7 +4091,9 @@
     ytFileStatus.textContent = ytFile.name + " · " + ytFmtSize(ytFile.size);
     ytVideoInfo = { duration: 0, width: 0, height: 0 };
     ytPreview.onloadedmetadata = () => {
-      ytVideoInfo = { duration: ytPreview.duration, width: ytPreview.videoWidth, height: ytPreview.videoHeight };
+      ytVideoInfo = (ytImageSource && ytImageSource.file === ytFile)
+        ? { duration: ytImageSource.dur, width: ytImageSource.w, height: ytImageSource.h }
+        : { duration: ytPreview.duration, width: ytPreview.videoWidth, height: ytPreview.videoHeight };
       ytRefreshFileStatus();
       if (ytAutoCheck.checked) ytAnalyze(true);
     };
@@ -4030,7 +4108,11 @@
     });
   }
 
+  let ytImageSource = null;
   async function ytExtractFrames(file) {
+    if (ytImageSource && ytImageSource.file === file) {
+      return { frames: [{ url: ytImageSource.url }], duration: ytImageSource.dur, width: ytImageSource.w, height: ytImageSource.h };
+    }
     const url = URL.createObjectURL(file);
     try {
       const v = document.createElement("video");
@@ -4106,7 +4188,9 @@
     ytAnalyzeBtn.disabled = true;
     ytAnalyzeBtn.textContent = "Reading video frames...";
     ytAiNote.classList.add("hidden");
-    ytTitleInput.value = ""; ytDescInput.value = ""; ytTagsInput.value = "";
+    const keepTitle = ytTitleInput.value.trim(), keepDesc = ytDescInput.value.trim(), keepTags = ytTagsInput.value.trim();
+    if (keepTitle && keepDesc && keepTags) { ytAnalyzing = false; ytAnalyzeBtn.disabled = false; ytAnalyzeBtn.textContent = YT_ANALYZE_LABEL; ytAiNote.textContent = "AI note: you filled everything in, so nothing was generated."; ytAiNote.classList.remove("hidden"); return; }
+    if (!keepTitle) ytTitleInput.value = ""; if (!keepDesc) ytDescInput.value = ""; if (!keepTags) ytTagsInput.value = "";
     ytUpdateCounters();
     try {
       const info = await ytExtractFrames(ytFile);
@@ -4166,9 +4250,9 @@
       let full = "";
       const live = () => {
         const t = ytPartialField(full, "title");
-        if (t !== null) ytTitleInput.value = ytCleanText(t).slice(0, 100);
+        if (t !== null && !keepTitle) ytTitleInput.value = ytCleanText(t).slice(0, 100);
         const d = ytPartialField(full, "description");
-        if (d !== null) ytDescInput.value = ytCleanText(d);
+        if (d !== null && !keepDesc) ytDescInput.value = ytCleanText(d);
         ytUpdateCounters();
       };
 
@@ -4204,12 +4288,12 @@
       }
 
       const meta = ytParseJson(full);
-      ytTitleInput.value = ytCleanText(meta.title).trim().slice(0, 100);
-      let desc = ytCleanText(meta.description).trim();
+      if (!keepTitle) ytTitleInput.value = ytCleanText(meta.title).trim().slice(0, 100);
+      let desc = keepDesc || ytCleanText(meta.description).trim();
       if (isShort && !/#shorts\b/i.test(desc)) desc += (desc ? "\n" : "") + "#Shorts";
-      ytDescInput.value = ytTrimBytes(desc, 5000);
+      if (!keepDesc || (isShort && !/#shorts\b/i.test(keepDesc))) ytDescInput.value = ytTrimBytes(desc, 5000);
       const tagList = Array.isArray(meta.tags) ? meta.tags : String(meta.tags || "").split(",");
-      ytTagsInput.value = ytCleanTags(tagList).join(", ");
+      if (!keepTags) ytTagsInput.value = ytCleanTags(tagList).join(", ");
       if (meta.categoryId && ytCategorySelect.querySelector('option[value="' + String(meta.categoryId) + '"]')) {
         ytCategorySelect.value = String(meta.categoryId);
       }
@@ -4367,6 +4451,44 @@
     }
   });
 
+
+  /* ---------------- Encrypted key vault ---------------- */
+  async function vaultDecrypt(pw) {
+    const raw = Uint8Array.from(atob(VAULT), c => c.charCodeAt(0));
+    const salt = raw.slice(0, 16), iv = raw.slice(16, 28), data = raw.slice(28);
+    const km = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
+    const k = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: salt, iterations: 250000, hash: "SHA-256" }, km, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, k, data);
+    return JSON.parse(new TextDecoder().decode(pt));
+  }
+  function vaultApply(s) { state.apiKey = s.or || ""; state.weatherKey = s.wx || ""; }
+  function vaultUnlock() {
+    return new Promise((resolve) => {
+      try { localStorage.removeItem("uac_apiKey"); localStorage.removeItem("uac_weatherKey"); } catch (_) {}
+      if (!document.getElementById("vaultGate")) {
+        const d = document.createElement("div"); d.id = "vaultGate";
+        d.style.cssText = "position:fixed;inset:0;z-index:10000;display:none;align-items:center;justify-content:center;background:#FAF7FF;padding:20px";
+        d.innerHTML = '<div style="width:100%;max-width:340px;background:#fff;border:1px solid rgba(124,58,237,.2);border-radius:16px;padding:22px;box-shadow:0 8px 30px rgba(124,58,237,.15);font-family:Inter,sans-serif"><div style="font:700 18px \'Space Grotesk\',sans-serif;color:#111827;margin-bottom:4px">Unlock AI Console</div><div style="font-size:13px;color:#8B7BAE;margin-bottom:14px">Enter the password to unlock your API keys.</div><input id="vaultPw" type="password" autocomplete="current-password" placeholder="Password" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid rgba(124,58,237,.3);border-radius:10px;font-size:16px;outline:none"><div id="vaultErr" style="color:#DC2626;font-size:12px;min-height:16px;margin:6px 0"></div><button id="vaultBtn" style="width:100%;padding:11px;border:0;border-radius:10px;color:#fff;font-weight:600;font-size:15px;background:linear-gradient(135deg,#7C3AED,#EC4899)">Unlock</button></div>';
+        (document.body || document.documentElement).appendChild(d);
+      }
+      const gateEl = document.getElementById("vaultGate"), pwEl = document.getElementById("vaultPw"),
+            errEl = document.getElementById("vaultErr"), btn = document.getElementById("vaultBtn");
+      const finish = (s, pw) => { vaultApply(s); try { sessionStorage.setItem("uac_vp", pw); } catch (_) {} gateEl.style.display = "none"; resolve(); };
+      const attempt = async (pw, silent) => {
+        try { finish(await vaultDecrypt(pw), pw); return true; }
+        catch (_) { if (!silent) errEl.textContent = "Wrong password."; return false; }
+      };
+      const show = () => { gateEl.style.display = "flex"; setTimeout(() => pwEl.focus(), 50); };
+      if (!(window.crypto && crypto.subtle)) { errEl.textContent = "Secure context required (use https)."; show(); return; }
+      let saved = ""; try { saved = sessionStorage.getItem("uac_vp") || ""; } catch (_) {}
+      const go = () => { btn.disabled = true; attempt(pwEl.value, false).then(ok => { btn.disabled = false; if (!ok) pwEl.select(); }); };
+      btn.addEventListener("click", go);
+      pwEl.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+      if (saved) attempt(saved, true).then(ok => { if (!ok) show(); }); else show();
+    });
+  }
+
+  vaultUnlock().then(() => {
   try {
     init();
   } catch (e) {
@@ -4374,6 +4496,7 @@
     const loader = document.getElementById("loading");
     if (loader) loader.textContent = "Failed to load app. Check console for details.";
   }
+  });
 })();
 </script>
 </body>
