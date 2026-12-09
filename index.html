@@ -223,6 +223,7 @@
   html.dark body.bg-live #app header, html.dark body.bg-live #inputBar { background: rgba(20,18,31,0.72) !important; }
   body.bg-live #messagesInner > div.text-center { color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.4); }
 </style>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 
 m => m
@@ -381,6 +382,13 @@ m => m
     </div>
 
     <div>
+      <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mb-1 uppercase">YouTube Data API Key (optional)</label>
+      <input id="ytApiKeyInput" type="password" autocomplete="off" placeholder="AIza... (optional)"
+        class="glow-border-focus w-full px-3 py-2 rounded border border-[rgba(124, 58, 237,0.25)] bg-[#FFFFFF] text-sm outline-none text-[#111827] font-data">
+      <p class="text-xs text-[#8B7BAE] mt-1">Lets her find and open the exact song/video instead of a search page. Without it, "play X on YouTube" opens a YouTube search for you to pick from. Saved only in this browser.</p>
+    </div>
+
+    <div>
       <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mb-1 uppercase">Weather API Key (OpenWeatherMap)</label>
       <input id="weatherKeyInput" type="password" autocomplete="off" placeholder="OpenWeatherMap API key"
         class="glow-border-focus w-full px-3 py-2 rounded border border-[rgba(124, 58, 237,0.25)] bg-[#FFFFFF] text-sm outline-none text-[#111827] font-data">
@@ -443,14 +451,14 @@ m => m
         <input id="bgOnInput" type="checkbox" class="mt-0.5">
         <span>Animated background that changes with Power's mood (happy, angry, sad, shy and more).</span>
       </label>
-      <p class="text-xs text-[#8B7BAE] mt-2">Optional: pick your own image or video for any mood. Files stay on this device and display at full resolution, so 4K files stay 4K. Only use files you own or have the right to use.</p>
       <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mt-3 mb-1 uppercase">Power's picture (DP)</label>
       <div class="flex items-center gap-2 text-xs text-[#4B5563]">
         <input id="dpInput" type="file" accept="image/*" class="flex-1 min-w-0 text-[11px]">
         <span id="dpStatus" class="text-[10px] text-[#8B7BAE] font-data w-14 text-right shrink-0">default</span>
         <button id="dpClearBtn" type="button" class="font-data text-[10px] uppercase px-2 py-1 rounded border border-[rgba(124,58,237,0.3)] text-[#7C3AED] shrink-0">Clear</button>
       </div>
-      <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mt-3 mb-1 uppercase">Backgrounds per mood (choose several files for a slideshow)</label>
+      <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mt-3 mb-1 uppercase">Background photo/video (used for every mood)</label>
+      <p class="text-xs text-[#8B7BAE] mt-1 mb-2">Optional: pick your own image or video, shown behind chat regardless of her mood. Files stay on this device, at full resolution. Only use files you own or have the right to use.</p>
       <div id="moodMediaList" class="space-y-1.5 mt-2"></div>
     </div>
 
@@ -749,12 +757,30 @@ m => m
       return fallback;
     }
   }
+  var storageBroken = false;
   function lsSet(key, value) {
     try {
       localStorage.setItem(key, JSON.stringify(value));
+      return true;
     } catch (e) {
       console.warn("Storage failed", e);
+      return false;
     }
+  }
+  // Save chats; if the browser quota is full, drop pictures first, then the oldest chats
+  function saveChatsSafe(chats) {
+    if (lsSet("uac_chats", chats)) { storageBroken = false; return; }
+    var lite = chats.map(function (c) {
+      return Object.assign({}, c, { messages: (c.messages || []).map(function (m) {
+        if (!m || !m.images) return m;
+        var n = Object.assign({}, m); delete n.images; return n;
+      }) });
+    });
+    if (lsSet("uac_chats", lite)) { storageBroken = false; return; }
+    for (var k = 1; k < lite.length; k++) {
+      if (lsSet("uac_chats", lite.slice(k))) { storageBroken = false; return; }
+    }
+    storageBroken = true;
   }
 
   /* ---------------- Hardcoded API Key ---------------- */
@@ -812,6 +838,7 @@ m => m
   let state = {
     apiKey: "",
     weatherKey: "",
+    ytApiKey: "",
     contacts: lsGet("uac_contacts", ""),
     autoSend: lsGet("uac_autoSend2", true) !== false,
     smsKey: lsGet("uac_smsKey", "textbelt") || "textbelt",
@@ -823,6 +850,7 @@ m => m
     bgOn: lsGet("uac_bgOn", true) !== false,
     checkinMin: lsGet("uac_checkinMin", 10),
     reminders: lsGet("uac_reminders", []),
+    memory: lsGet("uac_memory", []),
     replyTo: lsGet("uac_replyTo", ""),
     emailjs: withEmailjsDefaults(lsGet("uac_emailjs", null)),
     model: (function(){ var m = lsGet("uac_model", ""); return (!m || m === "nvidia/nemotron-3-ultra-550b-a55b:free") ? DEFAULT_MODEL : m; })(),
@@ -851,12 +879,15 @@ m => m
     lsSet("uac_bgOn", state.bgOn);
     lsSet("uac_checkinMin", state.checkinMin);
     lsSet("uac_reminders", state.reminders);
+    lsSet("uac_memory", state.memory);
     lsSet("uac_replyTo", state.replyTo);
     lsSet("uac_emailjs", state.emailjs);
     lsSet("uac_systemPrompt", state.systemPrompt);
     lsSet("uac_darkMode", state.darkMode);
-    lsSet("uac_chats", state.chats);
+    saveChatsSafe(state.chats);
     lsSet("uac_activeChatId", state.activeChatId);
+    if (storageBroken && typeof showError === "function") showError("Your browser is not saving data for this page. Open the app from an https link (like GitHub Pages) instead of a downloaded or temporary file, and allow site data.");
+    if (typeof driveSchedulePush === "function") driveSchedulePush();
   }
 
   /* ---------------- DOM refs ---------------- */
@@ -875,6 +906,7 @@ m => m
   const modelInput = el("modelInput");
   const maxTokensInput = el("maxTokensInput");
   const weatherKeyInput = el("weatherKeyInput");
+  const ytApiKeyInput = el("ytApiKeyInput");
   const apiKeyInput = el("apiKeyInput");
   const contactsInput = el("contactsInput");
   const autoSendInput = el("autoSendInput");
@@ -1080,6 +1112,7 @@ m => m
         });
         bubble.insertBefore(g, bubble.firstChild);
       }
+      appendYoutubeLinkCards(bubble, content);
     } else {
       bubble.className =
         "msg-bubble order-2 max-w-[90%] md:max-w-[80%] bg-white border border-[rgba(124,58,237,0.15)] dark:bg-[#211d3a] dark:border-violet-900/40 rounded-2xl rounded-bl-sm px-4 py-2.5 text-sm msg-content break-words shadow-sm shadow-violet-200/30 dark:shadow-none";
@@ -1144,6 +1177,7 @@ m => m
     modelInput.value = state.model || "";
     maxTokensInput.value = state.maxTokens || 2048;
     weatherKeyInput.value = state.weatherKey || "";
+    ytApiKeyInput.value = state.ytApiKey || "";
     apiKeyInput.value = state.apiKey || "";
     contactsInput.value = state.contacts || "";
     autoSendInput.checked = !!state.autoSend;
@@ -1180,6 +1214,7 @@ m => m
     const parsedMaxTokens = parseInt(maxTokensInput.value, 10);
     state.maxTokens = (!isNaN(parsedMaxTokens) && parsedMaxTokens > 0) ? Math.min(parsedMaxTokens, 65536) : 2048;
     state.weatherKey = weatherKeyInput.value.trim() || DEFAULT_WEATHER_KEY;
+    state.ytApiKey = ytApiKeyInput.value.trim();
     state.apiKey = apiKeyInput.value.trim();
     state.contacts = contactsInput.value;
     state.autoSend = !!autoSendInput.checked;
@@ -1822,7 +1857,7 @@ m => m
 
   // Renders an assistant message: markdown text + (when finished) action cards
   function paintAssistant(bubble, content, streaming, msg, allowAuto) {
-    const pm = parseMood(content);
+    const pm = parseMood(stripDeviceBlocks(stripMemoryBlocks(content, streaming), streaming));
     const parsed = extractActions(pm.text, streaming);
     if (pm.found && bubble.isConnected) setBgMood(pm.mood);
     const rowEl = bubble.parentElement;
@@ -1830,7 +1865,7 @@ m => m
       setAvatar(rowEl.firstElementChild, pm.mood);
     }
     bubble.innerHTML = renderMarkdownSafe(parsed.text);
-    if (!streaming) enhanceCodeBlocks(bubble);
+    if (!streaming) { enhanceCodeBlocks(bubble); appendDeviceCards(bubble, content); appendYoutubeLinkCards(bubble, content); }
     if (!streaming) {
       parsed.actions.forEach((a, i) =>
         bubble.appendChild(buildActionCard(a, { msg: msg || null, idx: i, auto: !!allowAuto }))
@@ -2163,6 +2198,382 @@ m => m
   });
 
 
+  /* ---------------- Long-term memory she can add / edit / delete ---------------- */
+  const MEM_FENCE = "```";
+  function memNextId() { let m = 0; (state.memory || []).forEach((x) => { if (x.id > m) m = x.id; }); return m + 1; }
+  function memPromptBlock() {
+    const items = (state.memory || []).map((m) => "[" + m.id + "] " + m.text).join("\n") || "(empty)";
+    return "LONG-TERM MEMORY: You can store, change and delete facts about the user in a notebook that survives between chats. " +
+      "Saved notes right now:\n" + items + "\n" +
+      "Use the notes naturally. When the user asks you to remember, save, note, change, correct or forget something, " +
+      "reply with one short friendly line and then output a fenced block named memory containing JSON, for example:\n" +
+      MEM_FENCE + "memory\n" +
+      '{"op":"add","text":"Likes pizza"}\n' +
+      MEM_FENCE + "\n" +
+      'Other ops: {"op":"update","id":2,"text":"New wording"} and {"op":"delete","id":2}. You may put a JSON array of ops in one block. ' +
+      "Use the ids shown above. Store only short useful facts the user told you (name, preferences, plans, projects), never passwords or API keys. " +
+      "Never claim you saved something without outputting the block.";
+  }
+  const MEM_RE = new RegExp(MEM_FENCE + "[ \\t]*memory[ \\t]*\\r?\\n?([\\s\\S]*?)" + MEM_FENCE, "gi");
+  function stripMemoryBlocks(text, streaming) {
+    let t = String(text || "").replace(MEM_RE, "");
+    if (streaming) t = t.replace(new RegExp(MEM_FENCE + "[ \\t]*memory[\\s\\S]*$", "i"), "");
+    return t;
+  }
+  function applyMemoryOps(msg) {
+    const found = []; let m;
+    MEM_RE.lastIndex = 0;
+    while ((m = MEM_RE.exec(msg.content || "")) !== null) found.push(m[1]);
+    if (!found.length) return;
+    const notes = [];
+    found.forEach((raw) => {
+      let ops = null;
+      try { ops = JSON.parse(raw.trim()); } catch (_) { return; }
+      if (!Array.isArray(ops)) ops = [ops];
+      ops.forEach((o) => {
+        if (!o || typeof o !== "object") return;
+        const text = typeof o.text === "string" ? o.text.trim().slice(0, 300) : "";
+        const id = Number(o.id);
+        if (o.op === "add" && text) {
+          if (!(state.memory || []).some((x) => x.text.toLowerCase() === text.toLowerCase())) {
+            state.memory.push({ id: memNextId(), text: text, at: Date.now() });
+            notes.push("saved: " + text);
+          }
+        } else if (o.op === "update" && text && id) {
+          const x = state.memory.find((y) => y.id === id);
+          if (x) { x.text = text; x.at = Date.now(); notes.push("updated: " + text); }
+        } else if (o.op === "delete" && id) {
+          const i = state.memory.findIndex((y) => y.id === id);
+          if (i !== -1) { notes.push("deleted: " + state.memory[i].text); state.memory.splice(i, 1); }
+        }
+      });
+    });
+    msg.content = stripMemoryBlocks(msg.content, false).replace(/\n{3,}/g, "\n\n").trim();
+    if (notes.length) msg.content += "\n\n🧠 *Memory " + notes.join("; ") + "*";
+    persist();
+    if (typeof memRefresh === "function") memRefresh();
+  }
+
+  /* ---------------- Phone actions (Bixby-style): alarm, timer, call, apps, maps ---------------- */
+  const IS_ANDROID = /Android/i.test(navigator.userAgent || "");
+  const APP_PKG = { whatsapp: "com.whatsapp", instagram: "com.instagram.android", youtube: "com.google.android.youtube", telegram: "org.telegram.messenger", spotify: "com.spotify.music", gmail: "com.google.android.gm", maps: "com.google.android.apps.maps", chrome: "com.android.chrome", facebook: "com.facebook.katana", x: "com.twitter.android", twitter: "com.twitter.android", snapchat: "com.snapchat.android", phonepe: "com.phonepe.app", gpay: "com.google.android.apps.nbu.paisa.user", calculator: "com.sec.android.app.popupcalculator", clock: "com.sec.android.app.clockpackage", gallery: "com.sec.android.gallery3d", playstore: "com.android.vending" };
+  const APP_ACTION = { camera: "android.media.action.IMAGE_CAPTURE", settings: "android.settings.SETTINGS", wifi: "android.settings.WIFI_SETTINGS", bluetooth: "android.settings.BLUETOOTH_SETTINGS", location: "android.settings.LOCATION_SOURCE_SETTINGS", battery: "android.intent.action.POWER_USAGE_SUMMARY", display: "android.settings.DISPLAY_SETTINGS", sound: "android.settings.SOUND_SETTINGS" };
+  function devPhone(n) { return String(n || "").replace(/[^\d+]/g, ""); }
+  function devIntentEsc(s) { return String(s || "").replace(/[;=]/g, " ").slice(0, 120); }
+  function devPlan(o) {
+    const k = String((o && o.do) || "").toLowerCase();
+    const q = encodeURIComponent(String(o.query || o.text || ""));
+    const needAndroid = "Works on Android phones only.";
+    switch (k) {
+      case "alarm": {
+        const hr = Math.max(0, Math.min(23, parseInt(o.hour, 10))), mn = Math.max(0, Math.min(59, parseInt(o.minute || 0, 10)));
+        if (isNaN(hr)) return null;
+        const pad = (x) => (x < 10 ? "0" : "") + x;
+        return { icon: "⏰", title: "Set alarm for " + pad(hr) + ":" + pad(mn), sub: o.label || "", android: true, url: "intent:#Intent;action=android.intent.action.SET_ALARM;i.android.intent.extra.alarm.HOUR=" + hr + ";i.android.intent.extra.alarm.MINUTES=" + mn + ";S.android.intent.extra.alarm.MESSAGE=" + devIntentEsc(o.label || "Alarm") + ";end", warn: needAndroid };
+      }
+      case "timer": {
+        const s = Math.max(1, Math.min(86400, parseInt(o.seconds, 10)));
+        if (isNaN(s)) return null;
+        const label = s >= 3600 ? (s / 3600).toFixed(s % 3600 ? 1 : 0) + " h" : s >= 60 ? Math.round(s / 60) + " min" : s + " sec";
+        return { icon: "⏳", title: "Start " + label + " timer", sub: o.label || "", android: true, url: "intent:#Intent;action=android.intent.action.SET_TIMER;i.android.intent.extra.alarm.LENGTH=" + s + ";S.android.intent.extra.alarm.MESSAGE=" + devIntentEsc(o.label || "Timer") + ";end", warn: needAndroid };
+      }
+      case "call": { const n = devPhone(o.number); if (!n) return null; return { icon: "📞", title: "Call " + (o.name || n), sub: n, url: "tel:" + n }; }
+      case "sms": { const n = devPhone(o.number); return { icon: "💬", title: "Text " + (o.name || n || "someone"), sub: o.text || "", url: "sms:" + n + "?body=" + encodeURIComponent(o.text || "") }; }
+      case "whatsapp": { const n = devPhone(o.number).replace(/^\+/, ""); if (!n) return null; return { icon: "🟢", title: "WhatsApp " + (o.name || n), sub: o.text || "", url: "https://wa.me/" + n + "?text=" + encodeURIComponent(o.text || "") }; }
+      case "maps": return { icon: "📍", title: "Show on map: " + (o.query || ""), sub: "", url: "https://www.google.com/maps/search/?api=1&query=" + q };
+      case "navigate": return { icon: "🧭", title: "Directions to " + (o.query || ""), sub: "", url: "https://www.google.com/maps/dir/?api=1&destination=" + q };
+      case "youtube": return { icon: "▶️", title: "Play on YouTube: " + (o.query || ""), sub: "", url: "https://www.youtube.com/results?search_query=" + q, query: o.query || "", resolve: true };
+      case "music": return { icon: "🎵", title: "Play music: " + (o.query || ""), sub: "", url: "https://music.youtube.com/search?q=" + q, query: o.query || "", resolve: true };
+      case "search": return { icon: "🔎", title: "Search: " + (o.query || ""), sub: "", url: "https://www.google.com/search?q=" + q };
+      case "open": {
+        const u = String(o.url || ""); if (!/^https:\/\//i.test(u)) return null;
+        return { icon: "🌐", title: "Open " + u.replace(/^https:\/\//i, "").slice(0, 40), sub: "", url: u };
+      }
+      case "app": {
+        const n = String(o.name || "").toLowerCase().replace(/[^a-z]/g, "");
+        if (APP_ACTION[n]) return { icon: "📱", title: "Open " + n, sub: "", android: true, url: "intent:#Intent;action=" + APP_ACTION[n] + ";end", warn: needAndroid };
+        if (APP_PKG[n]) return { icon: "📱", title: "Open " + n, sub: "", android: true, url: "intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=" + APP_PKG[n] + ";end", warn: needAndroid };
+        return null;
+      }
+    }
+    return null;
+  }
+  async function ytResolveVideoId(query) {
+    if (!state.ytApiKey) return null;
+    const u = "https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=1&type=video&q=" +
+      encodeURIComponent(query) + "&key=" + encodeURIComponent(state.ytApiKey);
+    const r = await fetch(u);
+    if (!r.ok) throw new Error("YouTube search failed (" + r.status + ")");
+    const j = await r.json();
+    const item = j && j.items && j.items[0];
+    if (!item) return null;
+    return { id: item.id.videoId, title: item.snippet.title, channel: item.snippet.channelTitle };
+  }
+  const DEV_RE = new RegExp(MEM_FENCE + "[ \\t]*device[ \\t]*\\r?\\n?([\\s\\S]*?)" + MEM_FENCE, "gi");
+  function stripDeviceBlocks(text, streaming) {
+    let t = String(text || "").replace(DEV_RE, "");
+    if (streaming) t = t.replace(new RegExp(MEM_FENCE + "[ \\t]*device[\\s\\S]*$", "i"), "");
+    return t;
+  }
+  function appendDeviceCards(bubble, content) {
+    let m; DEV_RE.lastIndex = 0;
+    const plans = [];
+    while ((m = DEV_RE.exec(content || "")) !== null) {
+      let ops = null;
+      try { ops = JSON.parse(m[1].trim()); } catch (_) { continue; }
+      if (!Array.isArray(ops)) ops = [ops];
+      ops.slice(0, 5).forEach((o) => { if (o && typeof o === "object") { const pl = devPlan(o); if (pl) plans.push(pl); } });
+    }
+    plans.forEach((pl) => {
+      const card = document.createElement("div");
+      card.style.cssText = "display:flex;align-items:center;gap:10px;margin-top:8px;padding:10px 12px;border-radius:14px;border:1px solid rgba(124,58,237,.3);background:#F5F0FF";
+      const ic = document.createElement("div"); ic.textContent = pl.icon; ic.style.cssText = "font-size:24px";
+      const tx = document.createElement("div"); tx.style.cssText = "flex:1;min-width:0";
+      const t1 = document.createElement("div"); t1.textContent = pl.title; t1.style.cssText = "font-weight:600;font-size:14px;color:#4C1D95;overflow-wrap:anywhere";
+      tx.appendChild(t1);
+      if (pl.sub) { const t2 = document.createElement("div"); t2.textContent = pl.sub; t2.style.cssText = "font-size:12px;color:#8B7BAE;overflow-wrap:anywhere"; tx.appendChild(t2); }
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.textContent = "Do it"; btn.dataset.url = pl.url;
+      btn.style.cssText = "padding:8px 16px;border:0;border-radius:10px;color:#fff;font-weight:600;font-size:14px;background:linear-gradient(135deg,#7C3AED,#EC4899)";
+      btn.addEventListener("click", async () => {
+        if (pl.android && !IS_ANDROID) { btn.textContent = "Android only"; setTimeout(() => { btn.textContent = "Do it"; }, 2000); return; }
+        if (pl.resolve && state.ytApiKey && pl.query) {
+          const prevText = btn.textContent;
+          btn.textContent = "Finding…"; btn.disabled = true;
+          try {
+            const found = await ytResolveVideoId(pl.query);
+            if (found) {
+              tx.firstChild.textContent = found.title;
+              if (tx.children[1]) tx.children[1].textContent = found.channel;
+              const watchUrl = "https://www.youtube.com/watch?v=" + found.id + "&autoplay=1";
+              if (IS_ANDROID) window.location.href = "vnd.youtube://" + found.id;
+              else window.open(watchUrl, "_blank");
+              btn.textContent = "Opened"; setTimeout(() => { btn.textContent = prevText; btn.disabled = false; }, 2000);
+              return;
+            }
+          } catch (e) { console.warn("YouTube resolve failed", e); }
+          btn.textContent = prevText; btn.disabled = false;
+        }
+        if (/^https:/i.test(pl.url)) window.open(pl.url, "_blank"); else window.location.href = pl.url;
+      });
+      card.appendChild(ic); card.appendChild(tx); card.appendChild(btn);
+      bubble.appendChild(card);
+    });
+  }
+  const DEVICE_PROMPT = "PHONE ACTIONS (like Bixby): you can help the user control their phone. Reply with one short friendly line, then a fenced block named device with JSON (one object or an array). The app shows a Do it button, the user taps it. Never claim it is already done. Formats:\n" +
+    MEM_FENCE + "device\n" +
+    '{"do":"alarm","hour":7,"minute":30,"label":"Gym"}\n' + MEM_FENCE + "\n" +
+    'Other \\"do\\" values: timer {seconds,label}, call {number,name}, sms {number,name,text}, whatsapp {number,name,text}, maps {query}, navigate {query}, youtube {query} (song/video name), music {query}, search {query}, open {url (https only)}, app {name}. For youtube/music, put the song or video name in query; the app finds and opens the exact video for the user when they have added a YouTube Data API key, otherwise it opens a YouTube search for them to pick from. ' +
+    "Allowed app names: whatsapp, instagram, youtube, telegram, spotify, gmail, maps, chrome, facebook, x, snapchat, phonepe, gpay, calculator, clock, gallery, playstore, camera, settings, wifi, bluetooth, location, battery, display, sound. " +
+    "Use 24-hour time for alarms and read the current time above for relative requests. Numbers need the country code; if the number is unknown ask for it, never invent one. " +
+    "You cannot toggle the flashlight, volume, brightness, Wi-Fi or Bluetooth directly; for those open the matching settings screen with app. Reminders, weather, calculations, notes and email are handled inside this app.";
+
+  let memRefresh = null;
+  (function buildMemoryUi() {
+    const ov = document.createElement("div");
+    ov.id = "memoryModal";
+    ov.style.cssText = "position:fixed;inset:0;z-index:9500;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.6);padding:14px";
+    ov.innerHTML = '<div style="width:100%;max-width:460px;max-height:88vh;display:flex;flex-direction:column;background:#fff;border-radius:16px;padding:16px;font-family:Inter,sans-serif;box-shadow:0 10px 40px rgba(0,0,0,.3)">' +
+      '<div style="display:flex;align-items:center;margin-bottom:8px"><div style="flex:1;font:700 17px \'Space Grotesk\',sans-serif;color:#4C1D95">🧠 Memory</div><button id="memClose" style="border:0;background:none;font-size:20px;color:#6B7280">✕</button></div>' +
+      '<div style="font-size:12px;color:#8B7BAE;margin-bottom:8px">Things she remembers about you. Say "remember …", "change … to …" or "forget …" in chat, or edit here.</div>' +
+      '<div id="memList" style="flex:1;overflow:auto;display:flex;flex-direction:column;gap:6px;margin-bottom:10px"></div>' +
+      '<div style="display:flex;gap:6px"><input id="memNew" placeholder="Add a note" style="flex:1;min-width:0;padding:9px 10px;border:1px solid rgba(124,58,237,.3);border-radius:10px;font-size:15px;outline:none"><button id="memAdd" style="padding:9px 14px;border:0;border-radius:10px;color:#fff;font-weight:600;background:linear-gradient(135deg,#7C3AED,#EC4899)">Add</button></div>' +
+      '<button id="memClear" style="margin-top:8px;padding:8px;border:1px solid #FCA5A5;border-radius:10px;background:#fff;color:#DC2626;font-size:13px;font-weight:600">Delete all memory</button></div>';
+    document.body.appendChild(ov);
+    const list = ov.querySelector("#memList");
+    memRefresh = function () {
+      list.innerHTML = "";
+      if (!state.memory.length) {
+        const e = document.createElement("div"); e.textContent = "Nothing saved yet."; e.style.cssText = "color:#9CA3AF;font-size:14px;padding:8px 2px"; list.appendChild(e);
+      }
+      state.memory.forEach((m) => {
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;gap:6px;align-items:center";
+        const inp = document.createElement("input");
+        inp.value = m.text; inp.style.cssText = "flex:1;min-width:0;padding:8px 10px;border:1px solid rgba(124,58,237,.2);border-radius:10px;font-size:14px;background:#FAF7FF";
+        inp.addEventListener("change", () => { const v = inp.value.trim().slice(0, 300); if (v) { m.text = v; m.at = Date.now(); persist(); } else inp.value = m.text; });
+        const del = document.createElement("button");
+        del.textContent = "🗑"; del.style.cssText = "border:0;background:none;font-size:18px";
+        del.addEventListener("click", () => { state.memory = state.memory.filter((x) => x.id !== m.id); persist(); memRefresh(); });
+        row.appendChild(inp); row.appendChild(del); list.appendChild(row);
+      });
+    };
+    const addNote = () => {
+      const inp = ov.querySelector("#memNew"), v = inp.value.trim().slice(0, 300);
+      if (!v) return; state.memory.push({ id: memNextId(), text: v, at: Date.now() }); inp.value = ""; persist(); memRefresh();
+    };
+    ov.querySelector("#memAdd").addEventListener("click", addNote);
+    ov.querySelector("#memNew").addEventListener("keydown", (e) => { if (e.key === "Enter") addNote(); });
+    ov.querySelector("#memClose").addEventListener("click", () => { ov.style.display = "none"; });
+    ov.addEventListener("click", (e) => { if (e.target === ov) ov.style.display = "none"; });
+    ov.querySelector("#memClear").addEventListener("click", () => {
+      if (!state.memory.length) return;
+      if (window.confirm("Delete everything she remembers?")) { state.memory = []; persist(); memRefresh(); }
+    });
+    const sb = document.getElementById("settingsBtn");
+    if (sb && sb.parentNode) {
+      const b = document.createElement("button");
+      b.id = "memoryBtn"; b.className = sb.className;
+      b.innerHTML = '<span>🧠</span><span>Memory</span>';
+      b.addEventListener("click", () => { memRefresh(); ov.style.display = "flex"; closeSidebarMobile(); });
+      sb.parentNode.insertBefore(b, sb);
+    }
+  })();
+
+  /* ---------------- Google Drive sync: memory + chats follow you to any phone ---------------- */
+  const DRIVE_CLIENT_ID = "97400118909-2e9bjcd164gsca303mbfp9mh5v7i3atv.apps.googleusercontent.com";
+  const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata";
+  const DRIVE_FILE_NAME = "uac_sync_v1.json";
+  let driveToken = "", driveFileId = "", driveTokenClient = null, drivePushTimer = null, driveBusy = false, drivePulling = false;
+  function driveSetBtn(text, title) {
+    const b = document.getElementById("driveBtn");
+    if (b) { b.querySelector("span:last-child").textContent = text; if (title) b.title = title; }
+  }
+  async function driveApi(path, opts) {
+    opts = opts || {};
+    opts.headers = Object.assign({ Authorization: "Bearer " + driveToken }, opts.headers || {});
+    const r = await fetch("https://www.googleapis.com/" + path, opts);
+    if (r.status === 401) { driveToken = ""; driveSetBtn("Reconnect", "Your Drive sign-in expired — tap to reconnect."); throw new Error("Drive sign-in expired"); }
+    if (!r.ok) throw new Error("Drive request failed (" + r.status + ")");
+    return r;
+  }
+  async function driveFindFile() {
+    const r = await driveApi("drive/v3/files?spaces=appDataFolder&q=" + encodeURIComponent("name='" + DRIVE_FILE_NAME + "'") + "&fields=files(id)");
+    const j = await r.json();
+    return (j.files && j.files[0] && j.files[0].id) || "";
+  }
+  async function driveCreateFile(data) {
+    const boundary = "uacbound";
+    const meta = JSON.stringify({ name: DRIVE_FILE_NAME, parents: ["appDataFolder"] });
+    const body = "--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" + meta +
+      "\r\n--" + boundary + "\r\nContent-Type: application/json\r\n\r\n" + JSON.stringify(data) + "\r\n--" + boundary + "--";
+    const r = await driveApi("upload/drive/v3/files?uploadType=multipart&fields=id", {
+      method: "POST", headers: { "Content-Type": "multipart/related; boundary=" + boundary }, body: body
+    });
+    const j = await r.json();
+    return j.id;
+  }
+  async function driveReadFile(id) {
+    const r = await driveApi("drive/v3/files/" + id + "?alt=media");
+    try { return await r.json(); } catch (e) { return null; }
+  }
+  async function driveWriteFile(id, data) {
+    await driveApi("upload/drive/v3/files/" + id + "?uploadType=media", {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data)
+    });
+  }
+  function mergeById(mine, theirs, idKey, tsKey) {
+    const map = new Map();
+    (theirs || []).forEach((x) => map.set(x[idKey], x));
+    (mine || []).forEach((x) => {
+      const t = map.get(x[idKey]);
+      if (!t || (x[tsKey] || 0) >= (t[tsKey] || 0)) map.set(x[idKey], x);
+    });
+    return [...map.values()];
+  }
+  function chatTs(c) { return (c.messages && c.messages.length) ? (c.updatedAt || Date.now()) : (c.updatedAt || 0); }
+  async function driveSyncPull() {
+    if (drivePulling) return;
+    drivePulling = true;
+    driveSetBtn("Syncing…");
+    try {
+      driveFileId = driveFileId || (await driveFindFile());
+      if (!driveFileId) { driveFileId = await driveCreateFile({ memory: state.memory, chats: state.chats }); }
+      else {
+        const remote = await driveReadFile(driveFileId);
+        if (remote) {
+          state.memory = mergeById(state.memory, remote.memory, "id", "at");
+          state.chats = mergeById(state.chats.map((c) => Object.assign({ updatedAt: chatTs(c) }, c)), remote.chats, "id", "updatedAt");
+          persist(); renderChatList(); renderMessages(); if (typeof memRefresh === "function") memRefresh();
+        }
+      }
+      driveSetBtn("Connected", "Synced with Google Drive. Tap to open your Drive storage menu.");
+    } catch (e) {
+      console.warn("Drive sync failed", e);
+      if (driveToken) driveSetBtn("Sync error", String((e && e.message) || e));
+    } finally { drivePulling = false; }
+  }
+  function driveSchedulePush() {
+    if (!driveToken) return;
+    clearTimeout(drivePushTimer);
+    drivePushTimer = setTimeout(async () => {
+      if (!driveToken || driveBusy) return;
+      driveBusy = true;
+      try {
+        driveFileId = driveFileId || (await driveFindFile()) || (await driveCreateFile({ memory: state.memory, chats: state.chats }));
+        await driveWriteFile(driveFileId, { memory: state.memory, chats: state.chats.map((c) => Object.assign({ updatedAt: chatTs(c) }, c)) });
+      } catch (e) { console.warn("Drive push failed", e); }
+      driveBusy = false;
+    }, 2500);
+  }
+  function driveConnect() {
+    if (typeof google === "undefined" || !google.accounts || !google.accounts.oauth2) {
+      showError("Couldn't reach Google sign-in. Open this app from an https link (not a local file) and check your connection.");
+      return;
+    }
+    if (!driveTokenClient) {
+      driveTokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: DRIVE_CLIENT_ID,
+        scope: DRIVE_SCOPE,
+        callback: (resp) => {
+          if (resp && resp.access_token) { driveToken = resp.access_token; driveSyncPull(); }
+          else { driveSetBtn("Connect Drive"); showError("Google Drive sign-in didn't complete."); }
+        }
+      });
+    }
+    driveSetBtn("Connecting…");
+    driveTokenClient.requestAccessToken({ prompt: driveToken ? "" : "consent" });
+  }
+  (function buildDriveUi() {
+    const sb = document.getElementById("settingsBtn");
+    if (!sb || !sb.parentNode) return;
+    const b = document.createElement("button");
+    b.id = "driveBtn"; b.className = sb.className;
+    b.title = "Sync her memory and your chats across phones with your Google Drive.";
+    b.innerHTML = '<span>☁️</span><span>Connect Drive</span>';
+    b.addEventListener("click", () => { driveConnect(); closeSidebarMobile(); });
+    sb.parentNode.insertBefore(b, sb);
+  })();
+
+  /* ---------------- YouTube link recognition (oEmbed, no key needed) ---------------- */
+  const YT_LINK_RE = /(https?:\/\/(?:www\.)?(?:youtube\.com\/watch\?[^\s]*v=[\w-]+[^\s]*|youtu\.be\/[\w-]+[^\s]*|youtube\.com\/shorts\/[\w-]+[^\s]*))/ig;
+  function appendYoutubeLinkCards(bubble, content) {
+    if (!bubble || bubble.dataset.ytLinksDone) return;
+    const links = [...new Set((String(content || "").match(YT_LINK_RE) || []))].slice(0, 3);
+    if (!links.length) return;
+    bubble.dataset.ytLinksDone = "1";
+    links.forEach((link) => {
+      const card = document.createElement("div");
+      card.style.cssText = "display:flex;align-items:center;gap:10px;margin-top:8px;padding:8px;border-radius:14px;border:1px solid rgba(124,58,237,.3);background:#F5F0FF";
+      const thumb = document.createElement("div");
+      thumb.style.cssText = "width:72px;height:40px;border-radius:8px;background:#E9DEFB;flex-shrink:0;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:18px";
+      thumb.textContent = "▶️";
+      const tx = document.createElement("div"); tx.style.cssText = "flex:1;min-width:0";
+      const t1 = document.createElement("div"); t1.textContent = "Loading video info…"; t1.style.cssText = "font-weight:600;font-size:13px;color:#4C1D95;overflow-wrap:anywhere";
+      const t2 = document.createElement("div"); t2.style.cssText = "font-size:12px;color:#8B7BAE;overflow-wrap:anywhere";
+      tx.appendChild(t1); tx.appendChild(t2);
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.textContent = "Open";
+      btn.style.cssText = "padding:7px 14px;border:0;border-radius:10px;color:#fff;font-weight:600;font-size:13px;background:linear-gradient(135deg,#7C3AED,#EC4899)";
+      btn.addEventListener("click", () => window.open(link, "_blank"));
+      card.appendChild(thumb); card.appendChild(tx); card.appendChild(btn);
+      bubble.appendChild(card);
+      fetch("https://www.youtube.com/oembed?url=" + encodeURIComponent(link) + "&format=json")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          if (!j) { t1.textContent = "YouTube video"; return; }
+          t1.textContent = j.title || "YouTube video";
+          t2.textContent = j.author_name || "";
+          if (j.thumbnail_url) {
+            const im = document.createElement("img");
+            im.src = j.thumbnail_url; im.style.cssText = "width:100%;height:100%;object-fit:cover";
+            thumb.textContent = ""; thumb.appendChild(im);
+          }
+        })
+        .catch(() => { t1.textContent = "YouTube video"; });
+    });
+  }
+
   /* ---------------- Chat command: "upload this on youtube" ---------------- */
   const YT_CMD = /\byou\s?tube\b/i, YT_ACT = /\b(upload|post|publish|share|put)\b/i;
   function ytImageToVideo(dataUri, secs) {
@@ -2322,8 +2733,9 @@ m => m
     for (let i = chat.messages.length - 1; i >= 0; i--) {
       if (chat.messages[i].role === "user") { lastUser = chat.messages[i].content; break; }
     }
+    sys = (sys ? sys + "\n\n" : "") + memPromptBlock() + "\n\n" + DEVICE_PROMPT;
     sys = (sys ? sys + "\n\n" : "") +
-      "CODING ABILITY: You CAN write code and build websites, web apps, games, landing pages, scripts and more. Never refuse or say you can't. When asked for a website or web app, reply with ONE complete, working, single-file HTML document inside a single ```html code block (all CSS in <style>, all JavaScript in <script>, mobile-friendly with a viewport meta tag, no placeholders or 'rest of code here'). Use only inline code or CDN scripts and inline SVG or emoji for graphics, no local files. Before the code give one short line, after it two short lines on how to use it. The app shows Preview, Copy and Download buttons under every code block.";
+      "CODING ABILITY: You are an expert, senior-level software engineer, fluent in every mainstream language and framework (HTML/CSS/JS, Python, Java, C/C++, C#, Go, Rust, SQL, and more). Never refuse a coding request, never say it's beyond you, and never say 'I can't write code' — you can. Write complete, correct, production-quality code: no placeholders, no '...rest of code here', no skipped steps. Explain your reasoning briefly only when it helps the user, and prefer showing working code over long explanations. When asked for a website or web app, reply with ONE complete, working, single-file HTML document inside a single ```html code block (all CSS in <style>, all JavaScript in <script>, mobile-friendly with a viewport meta tag). Use only inline code or CDN scripts and inline SVG or emoji for graphics, no local files. For any other language, use a single fenced code block with the right language tag. Before the code give one short line, after it two short lines on how to use it. The app shows Preview (for HTML), Copy and Download buttons under every code block. Beyond code, you're also broadly knowledgeable and capable across math, writing, research and everyday problem-solving — treat every topic as something you can help with well, not just coding.";
     if (AGENT_INTENT.test(lastUser)) {
       sys = (sys ? sys + "\n\n" : "") + buildAgentInstructions();
     }
@@ -2452,6 +2864,7 @@ m => m
           ? prefix.trim()
           : "_(No response received. Please check your API key/model and try again.)_";
       }
+      applyMemoryOps(assistantMsg);
       if (bubble) paintAssistant(bubble, assistantMsg.content, false, assistantMsg, true); // final paint: shows action cards (auto-send allowed only here)
       persist();
       renderChatList();
@@ -3621,7 +4034,7 @@ m => m
     const tok = ++mediaToken;
     if (slideTimer) { clearInterval(slideTimer); slideTimer = null; }
     let rec = null;
-    try { rec = await idbGet(m); } catch (e) { rec = null; }
+    try { rec = await idbGet("neutral"); } catch (e) { rec = null; } // one shared background for every mood
     if (tok !== mediaToken) return;
     const host = el("moodMedia");
     const items = mediaItemsOf(rec);
@@ -3649,47 +4062,43 @@ m => m
     const host = el("moodMediaList");
     if (!host) return;
     host.innerHTML = "";
-    Object.keys(MOODS).forEach((m) => {
-      const row = document.createElement("div");
-      row.className = "flex items-center gap-2 text-xs text-[#4B5563]";
-      const lab = document.createElement("span");
-      lab.className = "w-24 shrink-0";
-      lab.textContent = MOOD_EMOJI[m] + " " + m;
-      const inp = document.createElement("input");
-      inp.type = "file";
-      inp.accept = "image/*,video/*";
-      inp.multiple = true;
-      inp.className = "flex-1 min-w-0 text-[11px]";
-      const st = document.createElement("span");
-      st.className = "text-[10px] text-[#8B7BAE] font-data w-14 text-right shrink-0";
-      st.textContent = "default";
-      const clr = document.createElement("button");
-      clr.type = "button";
-      clr.textContent = "Clear";
-      clr.className = "font-data text-[10px] uppercase px-2 py-1 rounded border border-[rgba(124,58,237,0.3)] text-[#7C3AED] shrink-0";
-      idbGet(m).then((rec) => {
-        const n = mediaItemsOf(rec).length;
-        if (n) st.textContent = "custom x" + n;
-      }).catch(() => {});
-      const refreshIfCurrent = () => { if (bg.mood === m) { bg.mood = null; setBgMood(m); } };
-      inp.addEventListener("change", async () => {
-        const files = Array.from(inp.files || []).filter((f) => /^(image|video)\//.test(f.type) && f.size <= 300 * 1024 * 1024).slice(0, 12);
-        if (!files.length) { st.textContent = "bad file"; return; }
-        try {
-          await idbPut(m, { items: files.map((f) => ({ blob: f, type: f.type, name: f.name })) });
-          st.textContent = "saved x" + files.length;
-          refreshIfCurrent();
-        } catch (e) { st.textContent = "failed"; }
-      });
-      clr.addEventListener("click", async () => {
-        try { await idbDel(m); } catch (e) {}
-        inp.value = "";
-        st.textContent = "default";
+    const m = "neutral"; // one shared background slot, used for every mood
+    const row = document.createElement("div");
+    row.className = "flex items-center gap-2 text-xs text-[#4B5563]";
+    const inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = "image/*,video/*";
+    inp.multiple = true;
+    inp.className = "flex-1 min-w-0 text-[11px]";
+    const st = document.createElement("span");
+    st.className = "text-[10px] text-[#8B7BAE] font-data w-14 text-right shrink-0";
+    st.textContent = "default";
+    const clr = document.createElement("button");
+    clr.type = "button";
+    clr.textContent = "Clear";
+    clr.className = "font-data text-[10px] uppercase px-2 py-1 rounded border border-[rgba(124,58,237,0.3)] text-[#7C3AED] shrink-0";
+    idbGet(m).then((rec) => {
+      const n = mediaItemsOf(rec).length;
+      if (n) st.textContent = "custom x" + n;
+    }).catch(() => {});
+    const refreshIfCurrent = () => { bg.mood = null; setBgMood(m); };
+    inp.addEventListener("change", async () => {
+      const files = Array.from(inp.files || []).filter((f) => /^(image|video)\//.test(f.type) && f.size <= 300 * 1024 * 1024).slice(0, 12);
+      if (!files.length) { st.textContent = "bad file"; return; }
+      try {
+        await idbPut(m, { items: files.map((f) => ({ blob: f, type: f.type, name: f.name })) });
+        st.textContent = "saved x" + files.length;
         refreshIfCurrent();
-      });
-      row.appendChild(lab); row.appendChild(inp); row.appendChild(st); row.appendChild(clr);
-      host.appendChild(row);
+      } catch (e) { st.textContent = "failed"; }
     });
+    clr.addEventListener("click", async () => {
+      try { await idbDel(m); } catch (e) {}
+      inp.value = "";
+      st.textContent = "default";
+      refreshIfCurrent();
+    });
+    row.appendChild(inp); row.appendChild(st); row.appendChild(clr);
+    host.appendChild(row);
   }
 
   /* ----- Power's DP (profile picture), chosen by you, stored on this device ----- */
@@ -4550,7 +4959,7 @@ m => m
     const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, k, data);
     return JSON.parse(new TextDecoder().decode(pt));
   }
-  function vaultApply(s) { state.apiKey = s.or || ""; state.weatherKey = s.wx || ""; }
+  function vaultApply(s) { state.apiKey = s.or || ""; state.weatherKey = s.wx || ""; state.ytApiKey = s.yt || ""; }
   function vaultUnlock() {
     return new Promise((resolve) => {
       try { localStorage.removeItem("uac_apiKey"); localStorage.removeItem("uac_weatherKey"); } catch (_) {}
@@ -4579,7 +4988,10 @@ m => m
 
   vaultUnlock().then(() => {
   try {
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (_) {}
+    try { localStorage.setItem("uac_probe", "1"); localStorage.removeItem("uac_probe"); } catch (_) { storageBroken = true; }
     init();
+    if (storageBroken) showError("Your browser is blocking saved data for this page, so chats and settings can't be remembered. Open the app from an https link (like GitHub Pages) instead of a downloaded or temporary file, and allow site data.");
   } catch (e) {
     console.error("Init failed", e);
     const loader = document.getElementById("loading");
