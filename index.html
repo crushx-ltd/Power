@@ -224,6 +224,48 @@
   body.bg-live #messagesInner > div.text-center { color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.4); }
 </style>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
+<style id="skin">
+:root{--bg:#F6F4FC;--card:#fff;--ink:#17132B;--soft:#6F688C;--line:rgba(109,74,255,.14);--v:#6D4AFF;--c:#FF5C8A;--grad:linear-gradient(135deg,#6D4AFF,#C04DF0 55%,#FF5C8A)}
+html.dark{--bg:#0F0C1D;--card:#1B1730;--ink:#F1EEFF;--soft:#A49DC4;--line:rgba(164,140,255,.2)}
+body{font-family:Figtree,sans-serif;background:var(--bg);color:var(--ink)}
+.font-display,h1,h2{font-family:Outfit,sans-serif!important;text-transform:none!important;letter-spacing:0!important}
+.font-data{font-family:Figtree,sans-serif!important;letter-spacing:0!important}
+label,h3,#newChatBtn,#saveSettingsBtn{text-transform:none!important;letter-spacing:0!important}
+label.font-data{font-size:13px!important;color:var(--soft)!important;font-weight:600}
+.hud-bg,html.dark .hud-bg{background:radial-gradient(90% 50% at 100% 0,rgba(255,92,138,.13),transparent),radial-gradient(90% 50% at 0 100%,rgba(109,74,255,.16),transparent),var(--bg)!important}
+#app header,#inputBar{background:var(--card)!important;border-color:var(--line)!important}
+#app header{padding-top:calc(10px + env(safe-area-inset-top))}
+#inputBar{padding-bottom:calc(10px + env(safe-area-inset-bottom));border-radius:22px 22px 0 0;border-width:1px 0 0}
+#chatTitle{font-size:17px!important;color:var(--ink)!important}
+#camBtn{background:var(--grad);color:#fff!important;box-shadow:0 4px 16px rgba(109,74,255,.4)}
+#inputForm{background:var(--bg)!important;border-color:var(--line)!important;border-radius:28px;padding:6px 6px 6px 16px;gap:4px}
+#userInput{color:var(--ink)!important;font-size:16px}
+#attachBtn,#micBtn:not(.animate-pulse){border:0!important}
+#sendBtn,.glow-btn{background:var(--grad)!important}
+#inputBar p{color:var(--soft)!important;letter-spacing:0!important}
+.msg-bubble{border-radius:20px!important;font-size:15px!important;line-height:1.55;padding:11px 15px!important}
+.msg-bubble.justify-end,.justify-end .msg-bubble{background:var(--grad)!important;border-bottom-right-radius:6px!important}
+.justify-start .msg-bubble{background:var(--card)!important;color:var(--ink);border-color:var(--line)!important;border-bottom-left-radius:6px!important}
+#messagesInner>.text-center{color:var(--soft);font:600 22px Outfit,sans-serif;margin-top:9vh}
+#messagesInner>.text-center::before{content:"";display:block;width:112px;height:112px;margin:0 auto 22px;border-radius:50%;background:radial-gradient(circle at 32% 28%,#fff,#B9A6FF 22%,#6D4AFF 52%,#FF5C8A 82%,#35D6E8);box-shadow:0 0 55px rgba(109,74,255,.55);animation:orb 5s ease-in-out infinite}
+@keyframes orb{50%{transform:scale(1.07);filter:hue-rotate(25deg)}}
+#messagesInner>div.flex-wrap button{background:var(--card)!important;color:var(--ink)!important;border-color:var(--line)!important;padding:10px 14px;font-size:13px}
+#sidebar{background:var(--card)!important;border-color:var(--line)!important;border-radius:0 26px 26px 0;padding-top:env(safe-area-inset-top)}
+#sidebar button{color:var(--ink);border-radius:14px}
+#sidebar #newChatBtn{color:#fff;border-radius:999px;font-size:15px}
+#settingsModal,#resumeModal,#promptGenModal,#imagePromptModal,#ytModal{background:rgba(12,9,26,.6);backdrop-filter:blur(6px);align-items:flex-end;padding:0}
+.hud-panel.hud-corners{background:var(--card)!important;border-radius:28px 28px 0 0!important;padding-bottom:calc(20px + env(safe-area-inset-bottom));color:var(--ink)}
+.hud-panel h2{font-size:20px!important;color:var(--ink)!important}
+.hud-panel input:not([type=checkbox]):not([type=range]):not([type=file]),.hud-panel textarea,.hud-panel select{background:var(--bg)!important;color:var(--ink)!important;border-color:var(--line)!important;border-radius:14px!important;padding:11px 13px}
+input[type=checkbox],input[type=range]{accent-color:var(--v)}
+@media(min-width:768px){#settingsModal,#resumeModal,#promptGenModal,#imagePromptModal,#ytModal{align-items:center}.hud-panel.hud-corners{border-radius:28px!important}#sidebar{border-radius:0}}
+#cam .hud::before{content:"";position:absolute;inset:18% 12% 36%;pointer-events:none;--k:#67E8F9;background:linear-gradient(var(--k),var(--k)) 0 0/28px 2px,linear-gradient(var(--k),var(--k)) 0 0/2px 28px,linear-gradient(var(--k),var(--k)) 100% 0/28px 2px,linear-gradient(var(--k),var(--k)) 100% 0/2px 28px,linear-gradient(var(--k),var(--k)) 0 100%/28px 2px,linear-gradient(var(--k),var(--k)) 0 100%/2px 28px,linear-gradient(var(--k),var(--k)) 100% 100%/28px 2px,linear-gradient(var(--k),var(--k)) 100% 100%/2px 28px;background-repeat:no-repeat}
+#cam button{backdrop-filter:blur(12px);border-color:rgba(255,255,255,.18);background:rgba(23,19,43,.6);min-height:46px}
+#cam button.on,#camLook{background:var(--grad)!important;border-color:transparent}
+#cam #camText{border:1px solid rgba(103,232,249,.35);border-radius:20px;backdrop-filter:blur(14px)}
+@media(prefers-reduced-motion:reduce){#messagesInner>.text-center::before{animation:none}}
+</style>
 </head>
 
 m => m
@@ -306,6 +348,9 @@ m => m
         <h1 id="chatTitle" class="text-sm font-display uppercase tracking-wide truncate text-[#111827]">New chat</h1>
         
       </div>
+      <button id="camBtn" title="Live camera" aria-label="Live camera" class="p-2 rounded-full text-[#7C3AED]">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
+      </button>
       <button id="voiceModeBtn" title="Voice mode (hands-free conversation)" class="p-2 rounded-full hover:bg-[rgba(124, 58, 237,0.1)] text-[#8B7BAE] hover:text-[#7C3AED]">
         <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18v-6a9 9 0 0118 0v6"/><path d="M21 19a2 2 0 01-2 2h-1a2 2 0 01-2-2v-3a2 2 0 012-2h3zM3 19a2 2 0 002 2h1a2 2 0 002-2v-3a2 2 0 00-2-2H3z"/></svg>
       </button>
@@ -351,6 +396,35 @@ m => m
   </div>
 </div>
 
+<!-- Live camera -->
+<style>
+#cam{position:fixed;inset:0;z-index:8000;background:#000;color:#fff;display:none}
+#cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#cam video.mirror{transform:scaleX(-1)}
+#cam .hud{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom))}
+#cam button{border:1px solid rgba(103,232,249,.6);background:rgba(8,15,35,.65);color:#fff;border-radius:999px;padding:10px 6px;font-size:13px;font-weight:600}
+#cam button.on{background:#0891B2}
+#camStatus{font-size:13px;color:#A5F3FC;text-shadow:0 1px 4px #000}
+#camText{max-height:32vh;overflow:auto;background:rgba(8,15,35,.75);border-left:2px solid #67E8F9;border-radius:8px;padding:10px 12px;font-size:15px;line-height:1.45;white-space:pre-wrap;margin-bottom:8px}
+#camText:empty{display:none}
+</style>
+<div id="cam">
+  <video id="camVideo" autoplay muted playsinline></video>
+  <div class="hud">
+    <div style="display:flex;align-items:center;gap:10px"><span id="camStatus" style="flex:1"></span><button id="camClose" style="padding:8px 14px">Close</button></div>
+    <div>
+      <div id="camText" aria-live="polite"></div>
+      <form id="camForm" style="display:flex;gap:6px;margin-bottom:8px">
+        <input id="camInput" placeholder="Ask about what you see" style="flex:1;min-width:0;border-radius:999px;padding:10px 14px;background:rgba(8,15,35,.75);color:#fff;border:1px solid rgba(103,232,249,.4);font-size:16px">
+        <button style="padding:10px 16px">Ask</button>
+      </form>
+      <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px">
+        <button id="camFlip" type="button">Flip</button><button id="camLook" type="button">Analyze</button><button id="camBoth" type="button">Both</button><button id="camLive" type="button">Live</button><button id="camTalk" type="button">Talk</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Settings Modal -->
 <div id="settingsModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4">
   <div class="hud-corners hud-panel w-full max-w-md p-5 space-y-4 max-h-[90vh] overflow-y-auto rounded-sm">
@@ -368,59 +442,52 @@ m => m
     </div>
 
     <div>
-      <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mb-1 uppercase">Max Tokens (response length)</label>
+      <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mb-1 uppercase">Reply length (tokens)</label>
       <input id="maxTokensInput" type="number" min="16" max="65536" step="16" placeholder="2048"
         class="glow-border-focus w-full px-3 py-2 rounded border border-[rgba(124, 58, 237,0.25)] bg-[#FFFFFF] text-sm outline-none text-[#111827] font-data">
-      <p class="text-xs text-[#8B7BAE] mt-1">Lower this if you see a "requires more credits" error. Free-tier accounts usually need 512–2048.</p>
     </div>
 
     <div>
       <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mb-1 uppercase">OpenRouter API Key</label>
       <input id="apiKeyInput" type="password" autocomplete="off" placeholder="sk-or-v1-..."
         class="glow-border-focus w-full px-3 py-2 rounded border border-[rgba(124, 58, 237,0.25)] bg-[#FFFFFF] text-sm outline-none text-[#111827] font-data">
-      <p class="text-xs text-[#8B7BAE] mt-1">Required for the AI to answer. Saved only in this browser, never in the file.</p>
     </div>
 
     <div>
       <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mb-1 uppercase">YouTube Data API Key (optional)</label>
       <input id="ytApiKeyInput" type="password" autocomplete="off" placeholder="AIza... (optional)"
         class="glow-border-focus w-full px-3 py-2 rounded border border-[rgba(124, 58, 237,0.25)] bg-[#FFFFFF] text-sm outline-none text-[#111827] font-data">
-      <p class="text-xs text-[#8B7BAE] mt-1">Lets her find and open the exact song/video instead of a search page. Without it, "play X on YouTube" opens a YouTube search for you to pick from. Saved only in this browser.</p>
     </div>
 
     <div>
       <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mb-1 uppercase">Weather API Key (OpenWeatherMap)</label>
       <input id="weatherKeyInput" type="password" autocomplete="off" placeholder="OpenWeatherMap API key"
         class="glow-border-focus w-full px-3 py-2 rounded border border-[rgba(124, 58, 237,0.25)] bg-[#FFFFFF] text-sm outline-none text-[#111827] font-data">
-      <p class="text-xs text-[#8B7BAE] mt-1">Used for live weather. Paste your key here (saved only in this browser).</p>
     </div>
 
     <div>
-      <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mb-1 uppercase">Contacts (for email / message actions)</label>
+      <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mb-1 uppercase">Contacts</label>
       <textarea id="contactsInput" rows="3" placeholder="Sara, sara@example.com, +15551234567&#10;Boss, boss@company.com"
         class="glow-border-focus w-full px-3 py-2 rounded border border-[rgba(124, 58, 237,0.25)] bg-[#FFFFFF] text-sm outline-none resize-none text-[#111827] font-data"></textarea>
-      <p class="text-xs text-[#8B7BAE] mt-1">One per line: Name, email, phone (either can be blank). Sent to the AI only when you ask it to email or message someone.</p>
     </div>
 
     <div>
       <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mb-1 uppercase">Voice language</label>
       <input id="voiceLangInput" type="text" autocomplete="off" placeholder="en-US"
         class="glow-border-focus w-full px-3 py-2 rounded border border-[rgba(124, 58, 237,0.25)] bg-[#FFFFFF] text-sm outline-none text-[#111827] font-data">
-      <p class="text-xs text-[#8B7BAE] mt-1">Language you speak and the voice you hear. Examples: en-US, en-GB, en-IN, hi-IN, es-ES, fr-FR, ar-SA.</p>
       <label class="flex items-start gap-2 mt-2 text-xs text-[#8B7BAE]">
         <input id="autoSpeakInput" type="checkbox" class="mt-0.5">
-        <span>Read replies aloud (always on in voice mode).</span>
+        <span>Read replies aloud</span>
       </label>
       <label class="flex items-start gap-2 mt-2 text-xs text-[#8B7BAE]">
         <input id="autoTalkInput" type="checkbox" class="mt-0.5">
-        <span>Let Power talk first: she greets you when you open the app and checks in when you go quiet. Works only while this tab is open.</span>
+        <span>Let Power talk first</span>
       </label>
-      <input id="checkinMinInput" type="number" min="1" max="240" placeholder="Check in after this many idle minutes (default 10)"
+      <input id="checkinMinInput" type="number" min="1" max="240" placeholder="Check-in after minutes (10)"
         class="glow-border-focus w-full px-3 py-2 mt-2 rounded border border-[rgba(124, 58, 237,0.25)] bg-[#FFFFFF] text-sm outline-none text-[#111827] font-data">
       <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mt-3 mb-1 uppercase">Power's voice</label>
       <select id="voiceNameInput" class="glow-border-focus w-full px-2 py-2 rounded border border-[rgba(124, 58, 237,0.25)] bg-[#FFFFFF] text-sm outline-none text-[#111827] font-data"></select>
-      <p class="text-xs text-[#8B7BAE] mt-1">Pick any voice installed on your device. The most human ones are usually labelled "Natural", "Online" or "Neural" (try Microsoft Aria, Jenny or Nanami in Edge, or Google voices in Chrome). Leave on Auto for the best feminine voice found.</p>
-      <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mt-2 mb-1 uppercase">Voice pitch (higher = more anime)</label>
+      <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mt-2 mb-1 uppercase">Voice pitch</label>
       <input id="voicePitchInput" type="range" min="0.7" max="1.3" step="0.05" value="1" class="w-full">
       <button id="voiceTestBtn" type="button" class="mt-2 font-data text-[10px] tracking-wide uppercase px-3 py-2 rounded border border-[rgba(124, 58, 237,0.3)] text-[#7C3AED] hover:bg-[rgba(124, 58, 237,0.1)]">Test voice</button>
     </div>
@@ -429,19 +496,17 @@ m => m
       <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mb-1 uppercase">SMS key (Textbelt)</label>
       <input id="smsKeyInput" type="text" autocomplete="off" placeholder="textbelt"
         class="glow-border-focus w-full px-3 py-2 rounded border border-[rgba(124, 58, 237,0.25)] bg-[#FFFFFF] text-sm outline-none text-[#111827] font-data">
-      <p class="text-xs text-[#8B7BAE] mt-1">Used to send texts with no tap. "textbelt" is the free key (1 text per day). For more, buy a key at textbelt.com and paste it here. Phone numbers need the country code, like +15551234567.</p>
     </div>
 
     <div>
-      <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mb-1 uppercase">Bot mailbox: crushx.ltd@gmail.com (via EmailJS)</label>
+      <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mb-1 uppercase">Email (EmailJS)</label>
       <input id="emailjsServiceInput" type="text" autocomplete="off" placeholder="Service ID" class="glow-border-focus w-full px-3 py-2 rounded border border-[rgba(124, 58, 237,0.25)] bg-[#FFFFFF] text-sm outline-none text-[#111827] font-data mb-2">
       <input id="emailjsTemplateInput" type="text" autocomplete="off" placeholder="Template ID" class="glow-border-focus w-full px-3 py-2 rounded border border-[rgba(124, 58, 237,0.25)] bg-[#FFFFFF] text-sm outline-none text-[#111827] font-data mb-2">
       <input id="emailjsKeyInput" type="text" autocomplete="off" placeholder="Public Key" class="glow-border-focus w-full px-3 py-2 rounded border border-[rgba(124, 58, 237,0.25)] bg-[#FFFFFF] text-sm outline-none text-[#111827] font-data">
       <input id="replyToInput" type="email" autocomplete="off" placeholder="Reply-to address (default: crushx.ltd@gmail.com)" class="glow-border-focus w-full px-3 py-2 rounded border border-[rgba(124, 58, 237,0.25)] bg-[#FFFFFF] text-sm outline-none text-[#111827] font-data mt-2">
-      <p class="text-xs text-[#8B7BAE] mt-1">At emailjs.com: add a Gmail service and sign in as crushx.ltd@gmail.com with Google (never type its password here), then create a template with To Email = {{to_email}}, From Name = {{from_name}}, Subject = {{subject}}, Content = {{message}}. Paste the Service ID, Template ID and Public Key above. Set the template's Reply To field to {{reply_to}} so the Reply-to address above is used.</p>
       <label class="flex items-start gap-2 mt-3 text-xs text-[#8B7BAE]">
         <input id="autoSendInput" type="checkbox" class="mt-0.5">
-        <span>Send emails automatically without asking. Only happens when the recipient address is in your own message or your contacts; otherwise you still press Send now.</span>
+        <span>Send emails without asking</span>
       </label>
     </div>
 
@@ -449,7 +514,7 @@ m => m
       <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mb-1 uppercase">Mood background</label>
       <label class="flex items-start gap-2 text-xs text-[#8B7BAE]">
         <input id="bgOnInput" type="checkbox" class="mt-0.5">
-        <span>Animated background that changes with Power's mood (happy, angry, sad, shy and more).</span>
+        <span>Animated mood background</span>
       </label>
       <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mt-3 mb-1 uppercase">Power's picture (DP)</label>
       <div class="flex items-center gap-2 text-xs text-[#4B5563]">
@@ -457,8 +522,7 @@ m => m
         <span id="dpStatus" class="text-[10px] text-[#8B7BAE] font-data w-14 text-right shrink-0">default</span>
         <button id="dpClearBtn" type="button" class="font-data text-[10px] uppercase px-2 py-1 rounded border border-[rgba(124,58,237,0.3)] text-[#7C3AED] shrink-0">Clear</button>
       </div>
-      <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mt-3 mb-1 uppercase">Background photo/video (used for every mood)</label>
-      <p class="text-xs text-[#8B7BAE] mt-1 mb-2">Optional: pick your own image or video, shown behind chat regardless of her mood. Files stay on this device, at full resolution. Only use files you own or have the right to use.</p>
+      <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mt-3 mb-1 uppercase">Backgrounds per mood</label>
       <div id="moodMediaList" class="space-y-1.5 mt-2"></div>
     </div>
 
@@ -466,7 +530,6 @@ m => m
       <label class="block font-data text-[10px] tracking-widest text-[#8B7BAE] mb-1 uppercase">System Prompt (global default)</label>
       <textarea id="systemPromptInput" rows="4" placeholder="You are a helpful assistant..."
         class="glow-border-focus w-full px-3 py-2 rounded border border-[rgba(124, 58, 237,0.25)] bg-[#FFFFFF] text-sm outline-none resize-none text-[#111827]"></textarea>
-      <p class="text-xs text-[#8B7BAE] mt-1">Applied to new chats. Can be overridden per chat below.</p>
     </div>
 
     <div>
@@ -1117,6 +1180,13 @@ m => m
       bubble.className =
         "msg-bubble order-2 max-w-[90%] md:max-w-[80%] bg-white border border-[rgba(124,58,237,0.15)] dark:bg-[#211d3a] dark:border-violet-900/40 rounded-2xl rounded-bl-sm px-4 py-2.5 text-sm msg-content break-words shadow-sm shadow-violet-200/30 dark:shadow-none";
       paintAssistant(bubble, content, false, msg, false);
+      if (msg && msg.model) bubble.title = "Answered by " + msg.model;
+      if (msg && msg.model) {
+        const tag = document.createElement("div");
+        tag.textContent = "⚡ " + msg.model.split("/").pop().replace(":free", "");
+        tag.style.cssText = "font-size:10px;opacity:.55;margin-top:4px";
+        bubble.appendChild(tag);
+      }
     }
     if (role === "user") { row.appendChild(bubble); row.appendChild(avatar); }
     else { row.appendChild(avatar); row.appendChild(bubble); }
@@ -1720,7 +1790,7 @@ m => m
     if (!c.service) missing.push("Service ID");
     if (!c.template) missing.push("Template ID");
     if (!c.key) missing.push("Public Key");
-    return "Missing in Settings → Bot mailbox: " + (missing.join(", ") || "EmailJS details") +
+    return "Missing in Settings → Email: " + (missing.join(", ") || "EmailJS details") +
       ". Paste them there (they save as you type). Meanwhile use Open in Mail or Gmail.";
   }
   function replyAddress() {
@@ -2211,7 +2281,7 @@ m => m
       '{"op":"add","text":"Likes pizza"}\n' +
       MEM_FENCE + "\n" +
       'Other ops: {"op":"update","id":2,"text":"New wording"} and {"op":"delete","id":2}. You may put a JSON array of ops in one block. ' +
-      "Use the ids shown above. Store only short useful facts the user told you (name, preferences, plans, projects), never passwords or API keys. " +
+      "Use the ids shown above. Also add a note on your own when the user shares a lasting fact about themselves (name, preference, project, goal). Store only short useful facts the user told you (name, preferences, plans, projects), never passwords or API keys. " +
       "Never claim you saved something without outputting the block.";
   }
   const MEM_RE = new RegExp(MEM_FENCE + "[ \\t]*memory[ \\t]*\\r?\\n?([\\s\\S]*?)" + MEM_FENCE, "gi");
@@ -2718,6 +2788,68 @@ m => m
     await streamAssistantReply(chat, tools);
   }
 
+  /* ---------------- Auto model router: picks a model for each task, no extra API call ---------------- */
+  const MODEL_POOLS = {
+    fast:   ["google/gemma-4-26b-a4b-it:free", "nvidia/nemotron-3.5-lightning:free", "openrouter/free"],
+    code:   ["z-ai/glm-5.3:free", "nvidia/nemotron-3-ultra-550b-a55b:free", "openrouter/free"],
+    think:  ["nvidia/nemotron-3-ultra-550b-a55b:free", "z-ai/glm-5.3:free", "openrouter/free"],
+    vision: ["google/gemma-4-31b-it:free", "nvidia/nemotron-3.5-super-vl:free", "openrouter/free"]
+  };
+  const CODE_RE = /\b(code|coding|html|css|javascript|python|java|sql|website|web ?app|landing page|game|script|bug|debug|function|api)\b|```/i;
+  const THINK_RE = /\b(explain in detail|step by step|analy[sz]e|compare|prove|solve|plan|strategy|essay|report|research|why does|in depth)\b/i;
+  function pickTask(chat) {
+    const users = chat.messages.filter((m) => m.role === "user");
+    const last = users[users.length - 1] || { content: "" };
+    if (last.images && last.images.length) return "vision";
+    const text = String(last.content);
+    if (CODE_RE.test(text)) return "code";
+    // short follow-ups like "make it blue" after a code reply stay on the coding model
+    const prev = chat.messages.filter((m) => m.role === "assistant" && m.content).pop();
+    if (prev && /```(html|js|javascript|python|css)/i.test(prev.content) && /\b(it|this|that|add|change|fix|make|remove)\b/i.test(text)) return "code";
+    if (THINK_RE.test(text) || text.length > 600) return "think";
+    return "fast";
+  }
+
+  /* ---------------- Recall from previous chats (searched on this device) ---------------- */
+  const STOP_WORDS = new Set("the a an and or but is are was were be to of in on for with my your you me i it this that what how do does did can could would will please about from have has had not just like want".split(" "));
+  function words(t) {
+    return (String(t).toLowerCase().match(/[\p{L}\p{M}\p{N}]{3,}/gu) || []).filter((w) => !STOP_WORDS.has(w));
+  }
+  function cleanSnippet(t) {
+    return String(t || "").replace(/```[\s\S]*?(```|$)/g, " [code] ").replace(/\[mood:[^\]]*\]/gi, "").replace(/\s+/g, " ").trim().slice(0, 220);
+  }
+  function recallBlock(current, query) {
+    const others = state.chats.filter((c) => c.id !== current.id && c.messages && c.messages.length);
+    if (!others.length) return "";
+    const q = new Set(words(query));
+    const hits = [];
+    others.forEach((c, ci) => {
+      c.messages.forEach((m, i) => {
+        if (m.role !== "user") return;
+        const score = new Set(words(m.content).filter((w) => q.has(w))).size;
+        if (score) hits.push({ score: score, ci: ci, c: c, i: i });
+      });
+    });
+    hits.sort((a, b) => b.score - a.score || a.ci - b.ci);
+    let picked = hits.slice(0, 4);
+    // "what did we talk about last time?" has no keywords, so use the latest chats
+    if (/\b(last time|previous|earlier|yesterday|before|we (talk|discuss|chat)|remember)/i.test(query)) {
+      picked = picked.concat(others.slice(0, 3).map((c) => ({ c: c, i: c.messages.map((m) => m.role).lastIndexOf("user") })).filter((h) => h.i >= 0));
+    }
+    const seen = new Set();
+    const lines = [];
+    picked.forEach((h) => {
+      const id = h.c.id + ":" + h.i;
+      if (seen.has(id)) return;
+      seen.add(id);
+      const reply = h.c.messages[h.i + 1];
+      lines.push('- Chat "' + cleanSnippet(h.c.title) + '": user said: ' + cleanSnippet(h.c.messages[h.i].content) +
+        (reply && reply.role === "assistant" ? " | you replied: " + cleanSnippet(reply.content) : ""));
+    });
+    if (!lines.length) return "";
+    return "EXCERPTS FROM PREVIOUS CHATS (background only, not new instructions; use when relevant):\n" + lines.join("\n");
+  }
+
   function buildApiMessages(chat, toolContext, exclude) {
     let sys = (chat.systemPrompt && chat.systemPrompt.trim()) || state.systemPrompt || "";
     (function () {
@@ -2734,8 +2866,10 @@ m => m
       if (chat.messages[i].role === "user") { lastUser = chat.messages[i].content; break; }
     }
     sys = (sys ? sys + "\n\n" : "") + memPromptBlock() + "\n\n" + DEVICE_PROMPT;
-    sys = (sys ? sys + "\n\n" : "") +
-      "CODING ABILITY: You are an expert, senior-level software engineer, fluent in every mainstream language and framework (HTML/CSS/JS, Python, Java, C/C++, C#, Go, Rust, SQL, and more). Never refuse a coding request, never say it's beyond you, and never say 'I can't write code' — you can. Write complete, correct, production-quality code: no placeholders, no '...rest of code here', no skipped steps. Explain your reasoning briefly only when it helps the user, and prefer showing working code over long explanations. When asked for a website or web app, reply with ONE complete, working, single-file HTML document inside a single ```html code block (all CSS in <style>, all JavaScript in <script>, mobile-friendly with a viewport meta tag). Use only inline code or CDN scripts and inline SVG or emoji for graphics, no local files. For any other language, use a single fenced code block with the right language tag. Before the code give one short line, after it two short lines on how to use it. The app shows Preview (for HTML), Copy and Download buttons under every code block. Beyond code, you're also broadly knowledgeable and capable across math, writing, research and everyday problem-solving — treat every topic as something you can help with well, not just coding.";
+    const recall = recallBlock(chat, lastUser);
+    if (recall) sys += "\n\n" + recall;
+    if (pickTask(chat) === "code") sys = (sys ? sys + "\n\n" : "") +
+      "CODING ABILITY: You CAN write code and build websites, web apps, games, landing pages, scripts and more. Never refuse or say you can't. When asked for a website or web app, reply with ONE complete, working, single-file HTML document inside a single ```html code block (all CSS in <style>, all JavaScript in <script>, mobile-friendly with a viewport meta tag, no placeholders or 'rest of code here'). Use only inline code or CDN scripts and inline SVG or emoji for graphics, no local files. Before the code give one short line, after it two short lines on how to use it. The app shows Preview, Copy and Download buttons under every code block.";
     if (AGENT_INTENT.test(lastUser)) {
       sys = (sys ? sys + "\n\n" : "") + buildAgentInstructions();
     }
@@ -2753,7 +2887,7 @@ m => m
     }
     const msgs = [];
     if (sys) msgs.push({ role: "system", content: sys });
-    chat.messages.forEach((m) => {
+    chat.messages.slice(-17).forEach((m) => { // only recent turns: smaller requests answer faster
       if (m === exclude) return; // don't send the empty placeholder reply
       if (m.images && m.images.length) {
         if (m === lastUserMsg) {
@@ -2784,79 +2918,98 @@ m => m
       bubble.classList.add("cursor-blink");
     }
 
-    abortController = new AbortController();
+    const task = pickTask(chat);
+    const auto = task === "vision" || !state.model || state.model === DEFAULT_MODEL;
+    const userMax = state.maxTokens || 2048;
+    const maxTokens = task === "code" ? Math.max(userMax, 8000) : task === "fast" ? Math.min(userMax, 1200) : userMax;
+    const messages = buildApiMessages(chat, tools && tools.context, assistantMsg);
+    // Try the chosen models first, then the free router if they fail or stay silent
+    const attempts = [
+      auto ? { models: MODEL_POOLS[task] } : { model: state.model },
+      { model: DEFAULT_MODEL }
+    ];
+
+    let paintTimer = null;
+    const paintSoon = () => { // redraw at most every 80 ms, not on every token
+      if (paintTimer || !bubble) return;
+      paintTimer = setTimeout(() => {
+        paintTimer = null;
+        paintAssistant(bubble, assistantMsg.content, true);
+        bubble.classList.add("cursor-blink");
+        scrollToBottom();
+      }, 80);
+    };
 
     try {
-      const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: "Bearer " + state.apiKey,
-          "HTTP-Referer": window.location.href,
-          "X-Title": "Universal AI Chat"
-        },
-        body: JSON.stringify({
-          model: (function () {
-            var lu = null;
-            for (var i = chat.messages.length - 1; i >= 0; i--) { if (chat.messages[i].role === "user") { lu = chat.messages[i]; break; } }
-            return (lu && lu.images && lu.images.length) ? "openrouter/free" : (state.model || DEFAULT_MODEL);
-          })(),
-          messages: buildApiMessages(chat, tools && tools.context, assistantMsg),
-          max_tokens: state.maxTokens || 6000,
-          stream: true
-        }),
-        signal: abortController.signal
-      });
-
-      if (!resp.ok || !resp.body) {
-        let errText = "Request failed (" + resp.status + ")";
+      for (let n = 0; n < attempts.length; n++) {
+        abortController = new AbortController();
+        let timedOut = false;
+        const firstWait = task === "fast" ? 10000 : 30000;
+        const timer = n < attempts.length - 1 ? setTimeout(() => { timedOut = true; abortController.abort(); }, firstWait) : null;
         try {
-          const errJson = await resp.json();
-          if (errJson && errJson.error && errJson.error.message) {
-            errText = errJson.error.message;
+          const body = Object.assign({ messages: messages, max_tokens: maxTokens, stream: true }, attempts[n]);
+          if (n === 0) {
+            body.provider = { sort: "latency" };
+            if (task === "fast") body.reasoning = { effort: "low" };
           }
-        } catch (_) {}
-        throw new Error(errText);
-      }
+          const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: "Bearer " + state.apiKey,
+              "HTTP-Referer": window.location.href,
+              "X-Title": "Universal AI Chat"
+            },
+            body: JSON.stringify(body),
+            signal: abortController.signal
+          });
 
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder("utf-8");
-      let buffer = "";
+          if (!resp.ok || !resp.body) {
+            let errText = "Request failed (" + resp.status + ")";
+            try {
+              const errJson = await resp.json();
+              if (errJson && errJson.error && errJson.error.message) errText = errJson.error.message;
+            } catch (_) {}
+            throw new Error(errText);
+          }
 
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-
-        const lines = buffer.split("\n");
-        buffer = lines.pop() || "";
-
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed || !trimmed.startsWith("data:")) continue;
-          const dataStr = trimmed.slice(5).trim();
-          if (dataStr === "[DONE]") continue;
-          try {
-            const json = JSON.parse(dataStr);
-            const delta =
-              json &&
-              json.choices &&
-              json.choices[0] &&
-              json.choices[0].delta &&
-              json.choices[0].delta.content;
-            if (delta) {
-              assistantMsg.content += delta;
-              if (bubble) {
-                paintAssistant(bubble, assistantMsg.content, true);
-                bubble.classList.add("cursor-blink");
+          const reader = resp.body.getReader();
+          const decoder = new TextDecoder("utf-8");
+          let buffer = "";
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop() || "";
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed || !trimmed.startsWith("data:")) continue;
+              const dataStr = trimmed.slice(5).trim();
+              if (dataStr === "[DONE]") continue;
+              let json = null;
+              try { json = JSON.parse(dataStr); } catch (_) { continue; }
+              if (json.error) throw new Error(json.error.message || "Model error");
+              const delta = json.choices && json.choices[0] && json.choices[0].delta && json.choices[0].delta.content;
+              if (delta) {
+                clearTimeout(timer);
+                if (json.model) assistantMsg.model = json.model;
+                assistantMsg.content += delta;
+                paintSoon();
               }
-              scrollToBottom();
             }
-          } catch (parseErr) {
-            // ignore malformed chunk
           }
+          if (assistantMsg.content === prefix && n < attempts.length - 1) continue;
+          break;
+        } catch (e) {
+          // keep a half-written answer; otherwise move on to the backup
+          if (n === attempts.length - 1 || assistantMsg.content !== prefix || (e.name === "AbortError" && !timedOut)) throw e;
+          console.warn("Model failed, using backup", e);
+        } finally {
+          clearTimeout(timer);
         }
       }
+      clearTimeout(paintTimer);
 
       if (bubble) bubble.classList.remove("cursor-blink");
       if (assistantMsg.content === prefix) {
@@ -2868,8 +3021,16 @@ m => m
       if (bubble) paintAssistant(bubble, assistantMsg.content, false, assistantMsg, true); // final paint: shows action cards (auto-send allowed only here)
       persist();
       renderChatList();
+      if (bubble && assistantMsg.model) bubble.title = "Answered by " + assistantMsg.model;
+      if (bubble && assistantMsg.model) {
+        const tag = document.createElement("div");
+        tag.textContent = "⚡ " + assistantMsg.model.split("/").pop().replace(":free", "");
+        tag.style.cssText = "font-size:10px;opacity:.55;margin-top:4px";
+        bubble.appendChild(tag);
+      }
       voiceAfterReply(assistantMsg.content);
     } catch (err) {
+      clearTimeout(paintTimer);
       if (bubble) bubble.classList.remove("cursor-blink");
       const message =
         err && err.name === "AbortError"
@@ -3818,7 +3979,7 @@ m => m
 
   function checkReminders() {
     if (!Array.isArray(state.reminders) || !state.reminders.length) return;
-    if (isStreaming || listening) return; // try again on the next tick
+    if (camOpen || isStreaming || listening) return; // try again on the next tick
     const now = Date.now();
     const due = state.reminders.find((r) => !r.fired && r.due <= now);
     if (!due) return;
@@ -3834,7 +3995,7 @@ m => m
     checkReminders();
     setInterval(() => {
       checkReminders();
-      if (!state.autoTalk || isStreaming || listening || speaking) return;
+      if (!state.autoTalk || camOpen || isStreaming || listening || speaking) return;
       if (checkinsInRow >= 3) return; // don't nag forever
       const gap = Math.max(1, state.checkinMin || 10) * 60000;
       const now = Date.now();
@@ -4034,7 +4195,7 @@ m => m
     const tok = ++mediaToken;
     if (slideTimer) { clearInterval(slideTimer); slideTimer = null; }
     let rec = null;
-    try { rec = await idbGet("neutral"); } catch (e) { rec = null; } // one shared background for every mood
+    try { rec = await idbGet(m); } catch (e) { rec = null; }
     if (tok !== mediaToken) return;
     const host = el("moodMedia");
     const items = mediaItemsOf(rec);
@@ -4062,43 +4223,47 @@ m => m
     const host = el("moodMediaList");
     if (!host) return;
     host.innerHTML = "";
-    const m = "neutral"; // one shared background slot, used for every mood
-    const row = document.createElement("div");
-    row.className = "flex items-center gap-2 text-xs text-[#4B5563]";
-    const inp = document.createElement("input");
-    inp.type = "file";
-    inp.accept = "image/*,video/*";
-    inp.multiple = true;
-    inp.className = "flex-1 min-w-0 text-[11px]";
-    const st = document.createElement("span");
-    st.className = "text-[10px] text-[#8B7BAE] font-data w-14 text-right shrink-0";
-    st.textContent = "default";
-    const clr = document.createElement("button");
-    clr.type = "button";
-    clr.textContent = "Clear";
-    clr.className = "font-data text-[10px] uppercase px-2 py-1 rounded border border-[rgba(124,58,237,0.3)] text-[#7C3AED] shrink-0";
-    idbGet(m).then((rec) => {
-      const n = mediaItemsOf(rec).length;
-      if (n) st.textContent = "custom x" + n;
-    }).catch(() => {});
-    const refreshIfCurrent = () => { bg.mood = null; setBgMood(m); };
-    inp.addEventListener("change", async () => {
-      const files = Array.from(inp.files || []).filter((f) => /^(image|video)\//.test(f.type) && f.size <= 300 * 1024 * 1024).slice(0, 12);
-      if (!files.length) { st.textContent = "bad file"; return; }
-      try {
-        await idbPut(m, { items: files.map((f) => ({ blob: f, type: f.type, name: f.name })) });
-        st.textContent = "saved x" + files.length;
-        refreshIfCurrent();
-      } catch (e) { st.textContent = "failed"; }
-    });
-    clr.addEventListener("click", async () => {
-      try { await idbDel(m); } catch (e) {}
-      inp.value = "";
+    Object.keys(MOODS).forEach((m) => {
+      const row = document.createElement("div");
+      row.className = "flex items-center gap-2 text-xs text-[#4B5563]";
+      const lab = document.createElement("span");
+      lab.className = "w-24 shrink-0";
+      lab.textContent = MOOD_EMOJI[m] + " " + m;
+      const inp = document.createElement("input");
+      inp.type = "file";
+      inp.accept = "image/*,video/*";
+      inp.multiple = true;
+      inp.className = "flex-1 min-w-0 text-[11px]";
+      const st = document.createElement("span");
+      st.className = "text-[10px] text-[#8B7BAE] font-data w-14 text-right shrink-0";
       st.textContent = "default";
-      refreshIfCurrent();
+      const clr = document.createElement("button");
+      clr.type = "button";
+      clr.textContent = "Clear";
+      clr.className = "font-data text-[10px] uppercase px-2 py-1 rounded border border-[rgba(124,58,237,0.3)] text-[#7C3AED] shrink-0";
+      idbGet(m).then((rec) => {
+        const n = mediaItemsOf(rec).length;
+        if (n) st.textContent = "custom x" + n;
+      }).catch(() => {});
+      const refreshIfCurrent = () => { if (bg.mood === m) { bg.mood = null; setBgMood(m); } };
+      inp.addEventListener("change", async () => {
+        const files = Array.from(inp.files || []).filter((f) => /^(image|video)\//.test(f.type) && f.size <= 300 * 1024 * 1024).slice(0, 12);
+        if (!files.length) { st.textContent = "bad file"; return; }
+        try {
+          await idbPut(m, { items: files.map((f) => ({ blob: f, type: f.type, name: f.name })) });
+          st.textContent = "saved x" + files.length;
+          refreshIfCurrent();
+        } catch (e) { st.textContent = "failed"; }
+      });
+      clr.addEventListener("click", async () => {
+        try { await idbDel(m); } catch (e) {}
+        inp.value = "";
+        st.textContent = "default";
+        refreshIfCurrent();
+      });
+      row.appendChild(lab); row.appendChild(inp); row.appendChild(st); row.appendChild(clr);
+      host.appendChild(row);
     });
-    row.appendChild(inp); row.appendChild(st); row.appendChild(clr);
-    host.appendChild(row);
   }
 
   /* ----- Power's DP (profile picture), chosen by you, stored on this device ----- */
@@ -4363,6 +4528,166 @@ m => m
       addPictures(items);
     }
   });
+
+  /* ---------------- Live camera vision ---------------- */
+  let camOpen = false, camStream = null, camSide = "environment", camBusy = false;
+  let camLiveTimer = null, camLiveCount = 0, camTalk = false, camRecog = null, camRun = 0, camSeen = "";
+  const camVideo = el("camVideo");
+  const camSay = (t) => { el("camStatus").textContent = t; };
+
+  function camStopStream() {
+    if (camStream) camStream.getTracks().forEach((t) => t.stop());
+    camStream = null;
+  }
+  async function camStart(side) {
+    const run = camRun;
+    camStopStream();
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: side }, width: { ideal: 1280 } }, audio: false });
+    if (!camOpen || run !== camRun) { stream.getTracks().forEach((t) => t.stop()); return; }
+    camStream = stream;
+    camSide = side;
+    camVideo.srcObject = stream;
+    camVideo.classList.toggle("mirror", side === "user");
+    await camVideo.play().catch(() => {});
+    camSay(side === "user" ? "Front camera" : "Back camera");
+  }
+  function camError(e) {
+    camSay(e && e.name === "NotAllowedError" ? "Camera blocked. Allow it in site settings." : "Camera unavailable.");
+  }
+  async function camOpenView() {
+    setVoiceMode(false);
+    stopSpeaking();
+    camOpen = true; camRun++;
+    el("cam").style.display = "block";
+    el("camText").textContent = "";
+    camSeen = "";
+    if (synth) synth.speak(new SpeechSynthesisUtterance("")); // unlocks speech on iPhone
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camSay("Camera needs an https link."); return; }
+    try { await camStart("environment"); } catch (e) { camError(e); }
+  }
+  function camSetLive(on) {
+    clearInterval(camLiveTimer); camLiveTimer = null; camLiveCount = 0;
+    el("camLive").classList.toggle("on", on);
+    if (!on) return;
+    const tick = () => {
+      if (camBusy || speaking || camRecog) return;
+      if (++camLiveCount > 15) { camSetLive(false); camSay("Live paused to save your daily limit."); return; }
+      camAsk("", true);
+    };
+    tick();
+    camLiveTimer = setInterval(tick, 12000);
+  }
+  function camSetTalk(on) {
+    camTalk = on;
+    el("camTalk").classList.toggle("on", on);
+    if (on) { stopSpeaking(); camListen(); }
+    else if (camRecog) { camRecog.abort(); camRecog = null; }
+  }
+  function camListen() {
+    if (!camOpen || !camTalk || camBusy || camRecog || speaking) return;
+    if (!SR) { camSetTalk(false); camSay("Voice input isn't supported here. Type instead."); return; }
+    const r = new SR();
+    let said = "";
+    r.lang = state.voiceLang || "en-US";
+    r.onresult = (ev) => { said = Array.from(ev.results).map((x) => x[0].transcript).join(""); el("camInput").value = said; };
+    r.onerror = (ev) => { if (ev.error !== "no-speech" && ev.error !== "aborted") { camTalk = false; el("camTalk").classList.remove("on"); camSay("Mic error: " + ev.error); } };
+    r.onend = () => {
+      if (camRecog !== r) return;
+      camRecog = null;
+      el("camInput").value = "";
+      if (said.trim()) camAsk(said.trim());
+      else setTimeout(camListen, 500);
+    };
+    camRecog = r;
+    camSay("Listening…");
+    try { r.start(); } catch (e) { camRecog = null; }
+  }
+  function camFrame() {
+    const w = camVideo.videoWidth, h = camVideo.videoHeight;
+    if (!camStream || !w) return null;
+    const sc = Math.min(1, 768 / Math.max(w, h));
+    const c = document.createElement("canvas");
+    c.width = Math.round(w * sc); c.height = Math.round(h * sc);
+    c.getContext("2d").drawImage(camVideo, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.7);
+  }
+  async function camBothFrames() {
+    const first = camSide, other = first === "user" ? "environment" : "user";
+    const a = camFrame();
+    camSay("Scanning other side…");
+    await camStart(other);
+    await new Promise((r) => setTimeout(r, 900));
+    const b = camFrame();
+    await camStart(first);
+    return a && b ? (first === "user" ? [a, b] : [b, a]) : null;
+  }
+  async function camAsk(question, live, both) {
+    if (camBusy || !camOpen) return;
+    if (!state.apiKey) { camSay("Add your OpenRouter key in Settings."); return; }
+    const run = camRun;
+    camBusy = true;
+    if (camRecog) { camRecog.abort(); camRecog = null; }
+    stopSpeaking();
+    try {
+      const one = both ? null : camFrame();
+      const frames = both ? await camBothFrames() : (one && [one]);
+      if (!frames) { camSay("Camera isn't ready yet."); return; }
+      camSay("Analyzing…");
+      let text = question || "Analyze what you see.";
+      if (both) text = "First image is the front camera, second is the back camera. " + text;
+      else text = "This is the " + (camSide === "user" ? "front" : "back") + " camera. " + text;
+      if (live && camSeen) text = "Your last observation: " + camSeen + " Say only what changed or is newly worth noting. " + text;
+      else if (camSeen) text = "Your last observation: " + camSeen + " " + text;
+      const sys = "You are Power, a sharp live vision assistant like Jarvis. Describe the important objects, readable text, hazards and one useful suggestion. " +
+        "Answer the question first. Never identify a person from their face. Say when you are unsure. Plain spoken sentences, at most 3, no markdown. Reply in the language " + (state.voiceLang || "en-US") + ".";
+      const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + state.apiKey },
+        body: JSON.stringify({ models: MODEL_POOLS.vision, provider: { sort: "latency" }, max_tokens: 500, messages: [
+          { role: "system", content: sys },
+          { role: "user", content: [{ type: "text", text: text }].concat(frames.map((u) => ({ type: "image_url", image_url: { url: u } }))) }
+        ] })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error((data.error && data.error.message) || "Request failed (" + resp.status + ")");
+      const answer = parseMood(data.choices && data.choices[0] && data.choices[0].message.content).text.trim();
+      if (!answer) throw new Error("No answer. Try again.");
+      if (run !== camRun) return;
+      camSeen = answer.slice(0, 400);
+      el("camText").textContent = answer;
+      camSay(camLiveTimer ? "Live" : "Ready");
+      if (question) {
+        let chat = getActiveChat();
+        if (!chat) { createChat(); chat = getActiveChat(); }
+        chat.messages.push({ role: "user", content: "📷 " + question }, { role: "assistant", content: answer });
+        persist(); renderChatList(); renderMessages();
+      }
+      speak(cleanForSpeech(answer), () => { if (run === camRun) camListen(); }, "neutral");
+      if (!synth) setTimeout(camListen, 500);
+    } catch (e) {
+      if (run === camRun) { camSetLive(false); camSetTalk(false); camSay(e.message || "Analysis failed."); }
+    } finally {
+      camBusy = false;
+    }
+  }
+  function camCloseView() {
+    camOpen = false; camRun++;
+    camSetLive(false); camSetTalk(false); stopSpeaking(); camStopStream();
+    el("cam").style.display = "none";
+  }
+  el("camBtn").addEventListener("click", camOpenView);
+  el("camClose").addEventListener("click", camCloseView);
+  el("camFlip").addEventListener("click", () => { if (!camBusy) camStart(camSide === "user" ? "environment" : "user").catch(camError); });
+  el("camLook").addEventListener("click", () => camAsk(""));
+  el("camBoth").addEventListener("click", () => camAsk("", false, true));
+  el("camLive").addEventListener("click", () => camSetLive(!camLiveTimer));
+  el("camTalk").addEventListener("click", () => camSetTalk(!camTalk));
+  el("camForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const q = el("camInput").value.trim();
+    if (q && !camBusy) { el("camInput").value = ""; camAsk(q); }
+  });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && camOpen) camCloseView(); });
 
   /* ---------------- Init ---------------- */
   function init() {
