@@ -2841,6 +2841,28 @@ m => m
     return allowedCheck;
   }
 
+  /* Every AI request goes through here: if a provider fails, retry once on other models and report the real reason. */
+  async function orFetch(url, options) {
+    let resp = await fetch(url, options);
+    if (resp.ok) return resp;
+    let err = ((await resp.json().catch(() => ({}))).error) || {};
+    if ([408, 429, 500, 502, 503, 524, 529].indexOf(resp.status) >= 0 || /provider returned error/i.test(err.message || "")) {
+      await useAllowedModels();
+      const body = JSON.parse(options.body);
+      const tried = [].concat(body.models || body.model || []);
+      const pool = MODEL_POOLS[/"image_url"/.test(options.body) ? "vision" : "fast"];
+      const others = Array.from(new Set(pool.concat(DEFAULT_MODEL))).filter((m) => tried.indexOf(m) < 0);
+      delete body.model; delete body.provider; delete body.reasoning; // extras some providers reject
+      body.models = (others.length ? others : pool).slice(0, 3);
+      resp = await fetch(url, Object.assign({}, options, { body: JSON.stringify(body) }));
+      if (resp.ok) return resp;
+      err = ((await resp.json().catch(() => ({}))).error) || err;
+    }
+    let why = (err.metadata && (typeof err.metadata.raw === "string" ? err.metadata.raw : "")) || err.message || "Request failed (" + resp.status + ")";
+    if (resp.status === 429) why = "Model limit reached. Wait a minute and try again; if it keeps happening, today's free limit may be used up. (" + why.slice(0, 120) + ")";
+    return new Response(JSON.stringify({ error: { message: why.slice(0, 260) } }), { status: resp.status, headers: { "Content-Type": "application/json" } });
+  }
+
   const CODE_RE = /\b(code|coding|html|css|javascript|python|java|sql|website|web ?app|landing page|game|script|bug|debug|function|api)\b|```/i;
   const THINK_RE = /\b(explain in detail|step by step|analy[sz]e|compare|prove|solve|plan|strategy|essay|report|research|why does|in depth)\b/i;
   function pickTask(chat) {
@@ -2999,7 +3021,7 @@ m => m
             body.provider = { sort: "latency" };
             if (task === "fast") body.reasoning = { effort: "low" };
           }
-          const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          const resp = await orFetch("https://openrouter.ai/api/v1/chat/completions", {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
@@ -3228,7 +3250,7 @@ m => m
     let resultText = "";
 
     try {
-      const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      const resp = await orFetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -3382,7 +3404,7 @@ m => m
     lastGeneratedPrompt = "";
 
     try {
-      const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      const resp = await orFetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -3600,7 +3622,7 @@ m => m
     lastImagePromptResult = "";
 
     try {
-      const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      const resp = await orFetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -4689,7 +4711,7 @@ m => m
       else if (camSeen) text = "Your last observation: " + camSeen + " " + text;
       const sys = "You are Power, a sharp live vision assistant like Jarvis. Describe the important objects, readable text, hazards and one useful suggestion. " +
         "Answer the question first. Never identify a person from their face. Say when you are unsure. Plain spoken sentences, at most 3, no markdown. Reply in the language " + (state.voiceLang || "en-US") + ".";
-      const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      const resp = await orFetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + state.apiKey },
         body: JSON.stringify({ models: MODEL_POOLS.vision, provider: { sort: "latency" }, max_tokens: 500, messages: [
@@ -5296,7 +5318,7 @@ m => m
       { role: "user", content: image ? [{ type: "text", text: idea }, { type: "image_url", image_url: { url: image } }] : idea }
     ] };
     try {
-      const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      const resp = await orFetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + state.apiKey }, body: JSON.stringify(body), signal: ctl.signal });
       if (!resp.ok || !resp.body) {
         const data = await resp.json().catch(() => ({}));
@@ -5313,6 +5335,7 @@ m => m
         lines.forEach((line) => {
           if (line.indexOf("data:") !== 0) return;
           let j; try { j = JSON.parse(line.slice(5)); } catch (e) { return; }
+          if (j.error) throw new Error(j.error.message || "Model error");
           const d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
           if (!d) return;
           clearTimeout(alarm);
@@ -5815,7 +5838,7 @@ m => m
       const content = [{ type: "text", text: instruction }];
       info.frames.forEach((f) => content.push({ type: "image_url", image_url: { url: f.url } }));
 
-      const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      const resp = await orFetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
