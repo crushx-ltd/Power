@@ -4892,7 +4892,7 @@ m => m
   function holoParts(list) {
     const num = (n, d, lo, hi) => Math.max(lo, Math.min(hi, Number.isFinite(+n) ? +n : d));
     const vec = (a, d, lo, hi) => [0, 1, 2].map((i) => num(a && a[i], d, lo, hi));
-    const parts = list.slice(0, 60).map((p) => {
+    const parts = list.slice(0, 90).map((p) => {
       let mesh = holoMesh(p.shape, p), size = p.size, pos = p.pos;
       const own = (p.shape === "tube" && Array.isArray(p.path)) || (p.shape === "lathe" && Array.isArray(p.profile));
       if (own && mesh.v.length > 8) {
@@ -5160,7 +5160,7 @@ m => m
     holoLoop();
     if (camSide !== "user") await camStart("user").catch(camError); // hands and eyes need the front camera
     if (!trackers) camSay("Loading hand tracking…");
-    try { await holoLoad(); if (holoOn) camSay("Ready (v29). Tap Talk, then say: add a car on the left"); }
+    try { await holoLoad(); if (holoOn) camSay("Ready (v30). Tap Talk, then say: add a car on the left"); }
     catch (e) { console.warn(e); camSay("Hand tracking didn't load. Voice and typed commands still work."); }
   }
 
@@ -5431,7 +5431,7 @@ m => m
     }).filter(Boolean);
   }
   async function holoStream(model, idea, onText, ctl, image) {
-    let alarm = setTimeout(() => ctl.abort(), 25000); // silent model: try the next one
+    let alarm = setTimeout(() => ctl.abort(), 45000); // silent model: try the next one
     const body = { model: model, provider: { sort: "latency" }, reasoning: { effort: "low" }, max_tokens: 4000, stream: true, messages: [
       { role: "system", content: 'You are an expert product 3D modeller. Build a REALISTIC model of the real object, with its true anatomy and proportions: every visible component (for earbuds: charging case, lid, both buds, stems, ear tips, speaker mesh, microphones, light, port), never a few flat symbols. ' +
         'Output ONLY one JSON object per line, one line per part, 10 to 28 parts, biggest first, no other text:\n{"label":"stem","shape":"tube","path":[[0.4,0.5,0],[0.42,0.2,0.03],[0.4,0,0]],"radius":0.07,"color":"#f1f5f9"}\n{"label":"case","shape":"roundbox","size":[1.5,0.75,0.8],"pos":[0,-0.5,0],"rot":[0,0,0],"color":"#f1f5f9"}\n' +
@@ -5458,10 +5458,9 @@ m => m
           if (line.indexOf("data:") !== 0) return;
           let j; try { j = JSON.parse(line.slice(5)); } catch (e) { return; }
           if (j.error) throw new Error(plainError(j.error.message || "Model error"));
+          if (j.choices && j.choices[0] && j.choices[0].delta) { clearTimeout(alarm); alarm = setTimeout(() => ctl.abort(), 45000); }
           const d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
           if (!d) return;
-          clearTimeout(alarm);
-          alarm = setTimeout(() => ctl.abort(), 20000);
           text += d;
           onText(text);
         });
@@ -5692,9 +5691,9 @@ m => m
     if (!last || Math.hypot((q.x - last.x) * holoCanvas.clientWidth, (q.y - last.y) * holoCanvas.clientHeight) > 3) stroke.push(q);
   }
   function airGesture(now) { // one finger (or a pinch) is the pen; anything else lifts it
-    const h = hands.find((x) => x.gesture === "Pointing_Up" || x.pinch);
+    const h = hands.find((x) => x.gesture === "Pointing_Up" || x.pinch || (dist(x.pts[0], x.pts[8]) > 1.25 * Math.max(dist(x.pts[0], x.pts[12]), dist(x.pts[0], x.pts[16]))));
     if (h) airAdd(h.pinch ? h.at : h.pts[8], now);
-    else if (hands.length) stroke = null;
+    else if (now - penSeen > 220) stroke = null;
   }
   function inkDraw(ctx, W, H, color, width) {
     ctx.lineCap = ctx.lineJoin = "round"; ctx.strokeStyle = color; ctx.lineWidth = width;
@@ -5917,7 +5916,16 @@ m => m
   }
 
   /* ----- Stark gestures: spread two palms to take apart, swipe to spin, flick to throw away ----- */
+  let sizeY = null;
   function starkGestures(now) {
+    const three = hands.length === 1 && !hands[0].pinch && [8, 12, 16, 20].filter((i) => dist(hands[0].pts[0], hands[0].pts[i]) > 1.12 * dist(hands[0].pts[0], hands[0].pts[i - 2])).length === 3;
+    if (three && holoSel) { // three fingers: move up = bigger, down = smaller
+      const y = hands[0].pts[9].y;
+      if (sizeY !== null) holoSel.s = Math.max(40, Math.min(holoCanvas.clientWidth, holoSel.s * Math.exp((sizeY - y) / 200)));
+      sizeY = y; palmTrack = null; hold = { key: "", since: now, done: false };
+      return true;
+    }
+    sizeY = null;
     const palms = hands.filter((h) => h.gesture === "Open_Palm");
     if (palms.length === 2 && holoSel) {
       const d = dist(palms[0].pts[9], palms[1].pts[9]);
@@ -5933,13 +5941,15 @@ m => m
     if (palms.length === 1 && hands.length === 1) {
       const p = palms[0].pts[9];
       if (palmTrack && now > palmTrack.at) {
-        const speed = (p.x - palmTrack.x) / (now - palmTrack.at);
-        if (Math.abs(speed) > 0.3) hold = { key: "Open_Palm", since: now, seen: now, done: false }; // moving: not a "hold to open"
-        if (Math.abs(speed) > 0.9 && holoSel && now - (palmTrack.swiped || 0) > 500) {
-          holoSel.vr = Math.sign(speed) * 0.014; holoSel.spin = false; palmTrack.swiped = now; camSay("Swipe");
+        const vx = (p.x - palmTrack.x) / (now - palmTrack.at), vy = (p.y - palmTrack.y) / (now - palmTrack.at), fast = Math.max(Math.abs(vx), Math.abs(vy));
+        if (fast > 0.25) hold = { key: "Open_Palm", since: now, seen: now, done: false };
+        if (fast > 0.6 && holoSel && now - (palmTrack.swiped || 0) > 600) {
+          if (Math.abs(vx) > Math.abs(vy)) { holoSel.vr = Math.sign(vx) * 0.014; holoSel.spin = false; camSay("Swipe: turn"); }
+          else { holoSel.openTo = vy < 0 ? 1 : 0; camSay(vy < 0 ? "Swipe up: open" : "Swipe down: close"); }
+          palmTrack.swiped = now;
         }
       }
-      if (!palmTrack || Math.abs(p.x - palmTrack.x) > 1) palmTrack = { x: p.x, y: p.y, at: now, swiped: palmTrack ? palmTrack.swiped : 0 };
+      if (!palmTrack || dist(p, palmTrack) > 1) palmTrack = { x: p.x, y: p.y, at: now, swiped: palmTrack ? palmTrack.swiped : 0 };
     } else palmTrack = null;
     return false;
   }
@@ -5969,8 +5979,59 @@ m => m
     camSay('Heard "' + text.trim().slice(0, 40) + '". To build something, say: create a car');
     return true;
   }
+  function rubik() {
+    const c = ["#ef4444", "#f97316", "#ffffff", "#facc15", "#22c55e", "#3b82f6"];
+    const parts = [{ label: "core", shape: "box", size: [1.48, 1.48, 1.48], color: "#111111" }];
+    c.forEach((color, f) => { const axis = f >> 1, dir = f % 2 ? -1 : 1;
+      for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) {
+        const pos = [i * 0.5, j * 0.5], size = [0.45, 0.45];
+        pos.splice(axis, 0, dir * 0.76); size.splice(axis, 0, 0.06);
+        parts.push({ label: "tile", shape: "box", pos: pos, size: size, color: color });
+      } });
+    return parts;
+  }
+  function addParts(o, extra) { o.src = o.src.concat(extra); o.parts = holoParts(o.src); }
+  function buildCommand(t) {
+    const find = (re) => holoObjs.slice().reverse().find((o) => re.test(o.name));
+    const open = t.match(/^(open|close) (the |my )?(.+)$/);
+    if (open) {
+      const o = find(/ru.?bi/.test(open[3]) ? /ru.?bi/ : /pc/.test(open[3]) ? /pc/ : /(?!)/);
+      if (o) { holoSel = o; o.openTo = open[1] === "open" ? 1 : 0; camSay(open[1] + " " + o.name); return true; }
+    }
+    if (/\b(add|put)\b.*\bdiamonds?\b/.test(t) && holoSel) {
+      const o = holoSel, half = [0, 1, 2].map((k) => Math.max.apply(null, o.src.map((p) => Math.abs((p.pos || [0, 0, 0])[k]) + (p.size || [1, 1, 1])[k] / 2)));
+      const gems = [];
+      for (let f = 0; f < 6; f++) {
+        const pos = [0, 0, 0]; pos[f >> 1] = (f % 2 ? -1 : 1) * (half[f >> 1] + 0.18);
+        [1, -1].forEach((d) => gems.push({ label: "diamond", shape: "pyramid", size: [0.24, 0.18, 0.24], pos: [pos[0], pos[1] + d * 0.09, pos[2]], rot: [d < 0 ? 180 : 0, 0, 0], color: "#a5f3fc" }));
+      }
+      addParts(o, gems); camSay("Added diamonds on all sides"); return true;
+    }
+    if (/ru.?bi(c|k).*cube/.test(t)) {
+      const o = holoAdd({ name: "rubik cube", parts: rubik() });
+      camSay("Made a Rubik cube");
+      if (/diamond/.test(t)) buildCommand("add diamonds");
+      return true;
+    }
+    if (/\b(build|make|create)\b.*\bmini ?pc\b/.test(t)) {
+      const P = (label, size, pos, color, info) => ({ label: label, shape: "roundbox", size: size, pos: pos, color: color, info: info });
+      holoAdd({ name: "mini pc", parts: [P("case", [1.6, 0.18, 1.1], [0, -0.3, 0], "#334155", "Holds the board"), P("Raspberry Pi board", [1.3, 0.08, 0.9], [0, -0.1, 0], "#15803d", "The computer"),
+        P("cooler", [0.35, 0.18, 0.35], [-0.2, 0.06, 0], "#94a3b8", "Heatsink and fan"), P("SD card", [0.2, 0.04, 0.25], [-0.72, -0.1, 0], "#dc2626", "Operating system"),
+        P("Bluetooth dongle", [0.3, 0.1, 0.16], [0.76, -0.05, 0.2], "#2563eb", "Only if your board lacks Bluetooth"), P("screen", [1.5, 0.9, 0.08], [0, 0.6, -0.55], "#0f172a", "HDMI display")] });
+      showPanel("Mini PC parts", "Raspberry Pi 4 or 5\nOfficial USB-C power supply\nmicroSD card, 32 GB or more\nCase with fan or heatsink\nScreen + HDMI cable (Pi 4/5 need micro-HDMI)\nKeyboard and mouse\nBluetooth dongle only for older boards");
+      camSay("Made a mini PC. Say open it to see each part."); return true;
+    }
+    const s = t.match(/^(suggest|what).*?\b(for|to build|to make) (a |an |my )?(.+)$/);
+    if (s && state.apiKey) {
+      camSay("Thinking of parts…");
+      askAI("code", "List the parts and first steps to build: " + s[4] + ". Short plain lines.", 700).then((x) => showPanel("Parts for " + s[4], x)).catch((e) => camSay(e.message));
+      return true;
+    }
+    return false;
+  }
   function holoRun(text) {
     const t = text;
+    if (holoOn && buildCommand(t)) return true;
     if (holoOn && (looseStudio(t) || studioCommand(t) || looseAction(t))) return true;
     if (/^(scan|copy)( (it|this|that|the object))?$|prototype( of)?( (it|this|that))?$/.test(t)) { holoScan(); return true; }
     if (/^(jarvis|hologram|holo)( mode| style| look)?$/.test(t)) { holoSetStyle("jarvis"); return true; }
