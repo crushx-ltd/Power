@@ -2805,6 +2805,40 @@ m => m
     think:  ["nvidia/nemotron-3-ultra-550b-a55b:free", "z-ai/glm-5.3:free", "openrouter/free"],
     vision: ["google/gemma-4-31b-it:free", "nvidia/nemotron-3.5-super-vl:free", "openrouter/free"]
   };
+  /* Use only models the account's privacy settings allow (ZDR etc). Paid ones only after the user agrees. */
+  let allowedCheck = null;
+  function useAllowedModels() {
+    if (!state.apiKey) return Promise.resolve();
+    if (!allowedCheck) allowedCheck = (async () => {
+      const resp = await fetch("https://openrouter.ai/api/v1/models/user?sort=intelligence-high-to-low", { headers: { Authorization: "Bearer " + state.apiKey }, signal: AbortSignal.timeout ? AbortSignal.timeout(6000) : undefined });
+      if (!resp.ok) throw new Error("Model list unavailable");
+      const list = ((await resp.json()).data || []).filter((m) => m && m.id && m.pricing);
+      if (!list.length) return;
+      const ids = new Set(list.map((m) => m.id));
+      const price = (m) => +m.pricing.completion;
+      const sees = (m) => ((m.architecture && m.architecture.input_modalities) || []).indexOf("image") >= 0;
+      let agreed = lsGet("uac_paidOk", "") === "yes", asked = false;
+      Object.keys(MODEL_POOLS).forEach((task) => {
+        const keep = MODEL_POOLS[task].filter((id) => id !== DEFAULT_MODEL && ids.has(id));
+        if (keep.length) { MODEL_POOLS[task] = keep.slice(0, 3); return; }
+        const fit = list.filter((m) => task !== "vision" || sees(m));
+        let pick = fit.filter((m) => price(m) === 0 && +m.pricing.prompt === 0 && m.id !== DEFAULT_MODEL);
+        if (!pick.length) {
+          const cheap = fit.filter((m) => price(m) > 0 && price(m) <= 0.000001); // at most $1 per million words-pieces
+          if (cheap.length && !agreed && !asked) {
+            asked = true;
+            agreed = window.confirm("Your OpenRouter privacy setting allows no free model for this. Use a low-cost paid one such as " + cheap[0].id +
+              " (up to $1 per million output tokens)? It spends your OpenRouter credits.");
+            if (agreed) lsSet("uac_paidOk", "yes");
+          }
+          if (agreed) pick = cheap;
+        }
+        if (pick.length) MODEL_POOLS[task] = pick.slice(0, 3).map((m) => m.id);
+      });
+    })().catch((e) => { allowedCheck = null; console.warn(e); });
+    return allowedCheck;
+  }
+
   const CODE_RE = /\b(code|coding|html|css|javascript|python|java|sql|website|web ?app|landing page|game|script|bug|debug|function|api)\b|```/i;
   const THINK_RE = /\b(explain in detail|step by step|analy[sz]e|compare|prove|solve|plan|strategy|essay|report|research|why does|in depth)\b/i;
   function pickTask(chat) {
@@ -2928,6 +2962,7 @@ m => m
       bubble.classList.add("cursor-blink");
     }
 
+    await useAllowedModels();
     const task = pickTask(chat);
     const auto = task === "vision" || !state.model || state.model === DEFAULT_MODEL;
     const userMax = state.maxTokens || 2048;
@@ -2936,7 +2971,7 @@ m => m
     // Try the chosen models first, then the free router if they fail or stay silent
     const attempts = [
       auto ? { models: MODEL_POOLS[task] } : { model: state.model },
-      { model: DEFAULT_MODEL }
+      { models: MODEL_POOLS.fast }
     ];
 
     let paintTimer = null;
@@ -4644,6 +4679,7 @@ m => m
       const frames = both ? await camBothFrames() : (one && [one]);
       if (!frames) { camSay("Camera isn't ready yet."); return; }
       camSay("Analyzing…");
+      await useAllowedModels();
       let text = question || "Analyze what you see.";
       if (both) text = "First image is the front camera, second is the back camera. " + text;
       else text = "This is the " + (camSide === "user" ? "front" : "back") + " camera. " + text;
@@ -4813,7 +4849,7 @@ m => m
       }
       return {
       label: String(p.label || p.shape || "part").slice(0, 24), info: String(p.info || "").slice(0, 120),
-      mesh: mesh, size: vec(size, 1, 0.02, 4), pos: vec(pos, 0, -3, 3),
+      inside: /battery|circuit|inner|internal|motor|chip/i.test(p.label || ""), mesh: mesh, size: vec(size, 1, 0.02, 4), pos: vec(pos, 0, -3, 3),
       rot: vec(p.rot, 0, -360, 360).map((d) => d * Math.PI / 180),
       color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : "#67e8f9"
       };
@@ -4844,6 +4880,7 @@ m => m
     const grow = Math.min(1, (now - o.born) / 500), sel = o === holoSel;
     const labels = [], faces = [], k = o.s * grow;
     o.parts.forEach((part) => {
+      if (part.inside && o.open < 0.3) { part.screen = null; return; } // hidden until opened
       const spread = 1 + o.open * 1.3;
       const view = part.mesh.v.map((v) => {
         const r = turn([v[0] * part.size[0], v[1] * part.size[1], v[2] * part.size[2]], part.rot[0], part.rot[1], part.rot[2]);
@@ -5109,7 +5146,13 @@ m => m
       Object.assign(P("handle", "tube", null, null, W), { path: [[.45, .28, 0], [.75, .22, 0], [.75, -.2, 0], [.45, -.28, 0]], radius: .07 }),
       P("coffee", "cylinder", [.8, .04, .8], [0, .3, 0], "#78350f")]
   });
-  const HOLO_ALIAS = { buds: "earbuds", "ear buds": "earbuds", earbud: "earbuds", airpods: "earbuds", "air pods": "earbuds", "wireless earbuds": "earbuds", "tws earbuds": "earbuds",
+  HOLO_READY["music player"] = () => [P("body", "roundbox", [1, 1.7, .24], [0, 0, 0], "#38bdf8"), P("screen", "roundbox", [.82, .66, .03], [0, .42, .13], "#0f172a"),
+    P("album art", "box", [.34, .34, .01], [-.18, .48, .15], "#f472b6"), P("song progress", "box", [.64, .035, .01], [0, .18, .15], "#4ade80"),
+    P("click wheel", "cylinder", [.7, .04, .7], [0, -.36, .13], W, [90, 0, 0]), P("play button", "cylinder", [.26, .05, .26], [0, -.36, .15], METAL, [90, 0, 0]),
+    P("next", "triangle", [.09, .09, 0], [.25, -.36, .17], DARK, [0, 0, -90]), P("previous", "triangle", [.09, .09, 0], [-.25, -.36, .17], DARK, [0, 0, 90]),
+    P("headphone jack", "cylinder", [.11, .05, .11], [.25, .86, 0], DARK), P("volume buttons", "roundbox", [.05, .4, .08], [-.52, .35, 0], METAL),
+    P("battery", "roundbox", [.7, .65, .08], [0, -.35, -.03], GOLD), P("circuit board", "box", [.8, .6, .04], [0, .4, -.04], "#16a34a")];
+  const HOLO_ALIAS = { "mp3 player": "music player", mp3: "music player", ipod: "music player",  buds: "earbuds", "ear buds": "earbuds", earbud: "earbuds", airpods: "earbuds", "air pods": "earbuds", "wireless earbuds": "earbuds", "tws earbuds": "earbuds",
     mobile: "phone", smartphone: "phone", "mobile phone": "phone", smartwatch: "watch", "smart watch": "watch", headphone: "headphones", headset: "headphones", cup: "mug", "coffee mug": "mug", "water bottle": "bottle" };
 
   const HOLO_COLORS = { red: "#f87171", blue: "#38bdf8", green: "#4ade80", yellow: "#fde047", pink: "#f472b6", purple: "#a78bfa", orange: "#fb923c", white: "#ffffff" };
@@ -5134,7 +5177,7 @@ m => m
       { role: "system", content: 'You are an expert product 3D modeller. Build a REALISTIC model of the real object, with its true anatomy and proportions: every visible component (for earbuds: charging case, lid, both buds, stems, ear tips, speaker mesh, microphones, light, port), never a few flat symbols. ' +
         'Output ONLY one JSON object per line, one line per part, 15 to 45 parts, biggest first, no other text:\n{"label":"stem","shape":"tube","path":[[0.4,0.5,0],[0.42,0.2,0.03],[0.4,0,0]],"radius":0.07,"color":"#f1f5f9"}\n{"label":"case","shape":"roundbox","size":[1.5,0.75,0.8],"pos":[0,-0.5,0],"rot":[0,0,0],"color":"#f1f5f9"}\n' +
         'shapes: roundbox (rounded corners), box, sphere (ellipsoid), capsule, cylinder, cone, torus, pyramid, tube (path points + radius, for wires, handles, stems, frames), lathe ("profile":[[radius,y],...] spun around y, plus pos, for bottles, cups, nozzles, tips, wheels). ' +
-        'y is up, +z faces the viewer. size = full width,height,depth. pos = part centre. rot in degrees. cylinder, cone, torus, capsule axes point along y. Keep coordinates between -2 and 2. Parts must touch or fit together. Use the real colors and materials of the object.' },
+        'y is up, +z faces the viewer. size = full width,height,depth. pos = part centre. rot in degrees. cylinder, cone, torus, capsule axes point along y. Keep coordinates between -2 and 2. Parts must touch or fit together. Use the real colors and materials of the object. For anything electronic also include the inside: circuit board, chip, battery, motor, speaker, wiring, with those words in the labels.' },
       { role: "user", content: image ? [{ type: "text", text: idea }, { type: "image_url", image_url: { url: image } }] : idea }
     ] };
     try {
@@ -5164,6 +5207,11 @@ m => m
         });
       }
     } finally { clearTimeout(alarm); }
+  }
+  function holoProblem(e) {
+    if (e.name === "AbortError") return "The free models are busy. Try again.";
+    if (/ZDR|data policy|guardrail/i.test(e.message)) return "Your OpenRouter privacy setting (ZDR) blocks these models. Change it at openrouter.ai/settings/privacy";
+    return e.message;
   }
   async function holoDesign(idea, at) {
     const strip = (t) => t.replace(/^((a|an|the|one|some|my|3d|3-d|real|realistic|pair of)\s+|(prototype|model|hologram|design)\s+(of\s+)?)+/i, "").trim();
@@ -5195,7 +5243,8 @@ m => m
     camSay("Designing " + name + "…");
     const run = camRun;
     let obj = null, count = 0, problem = "";
-    const designers = MODEL_POOLS.code.slice(0, 2).concat("google/gemma-4-31b-it:free");
+    await useAllowedModels();
+    const designers = Array.from(new Set(MODEL_POOLS.code.concat(MODEL_POOLS.vision[0])));
     if (state.model && state.model !== DEFAULT_MODEL) designers.unshift(state.model); // the model chosen in Settings goes first
     for (const model of designers) {
       try {
@@ -5208,7 +5257,7 @@ m => m
           else obj.parts = holoParts(list);
           camSay("Building " + name + "… " + count + " parts");
         }, new AbortController());
-      } catch (e) { problem = e.name === "AbortError" ? "The free models are busy. Try again." : e.message; }
+      } catch (e) { problem = holoProblem(e); }
       if (run !== camRun) return;
       if (obj) { camSay("Made " + name); return; }
     }
@@ -5224,6 +5273,7 @@ m => m
     const ask = 'Make a 3D prototype of the main object being held or shown in this photo. Ignore people, hands and background. Match its real shape, proportions and colors. Include the likely inside parts too. Add to every line an "info" key: one short sentence on what that part does. First line only: also add "object":"its name".';
     const run = camRun;
     let obj = null, count = 0, problem = "";
+    await useAllowedModels();
     for (const model of MODEL_POOLS.vision) {
       try {
         await holoStream(model, ask, (text) => {
@@ -5236,7 +5286,7 @@ m => m
           else obj.parts = holoParts(list);
           camSay("Building " + obj.name + "… " + count + " parts");
         }, new AbortController(), shot);
-      } catch (e) { problem = e.name === "AbortError" ? "The free models are busy. Try again." : e.message; }
+      } catch (e) { problem = holoProblem(e); }
       if (run !== camRun) return;
       if (obj) { camSay("Made " + obj.name + ". Say open, then tap a part."); return; }
     }
