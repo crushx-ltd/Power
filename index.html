@@ -2850,6 +2850,11 @@ m => m
   }
 
   /* Every AI request goes through here: if a provider fails, retry once on other models and report the real reason. */
+  function limitError(err) { // tell a used-up day apart from a busy moment
+    const text = String((err && err.message) || "") + " " + String((err && err.metadata && err.metadata.raw) || "");
+    return /per[- ]day|daily/i.test(text) ? "Today's free AI limit is used up. Instant objects like car or phone still work. (code 429)"
+      : "Too many AI requests right now. Wait a minute and try again. Instant objects like car or phone still work. (code 429)";
+  }
   function plainError(message) {
     return /provider returned error/i.test(message) ? "The AI provider is failing right now. Try again in a minute. Instant objects like car or phone still work." : message;
   }
@@ -2857,7 +2862,7 @@ m => m
     let resp = await fetch(url, options);
     if (resp.ok) return resp;
     let err = ((await resp.json().catch(() => ({}))).error) || {};
-    if ([408, 429, 500, 502, 503, 524, 529].indexOf(resp.status) >= 0 || /provider returned error/i.test(err.message || "")) {
+    if (!/per[- ]day/i.test(err.message || "") && [408, 429, 500, 502, 503, 524, 529].indexOf(resp.status) >= 0 || /provider returned error/i.test(err.message || "")) {
       await useAllowedModels();
       const body = JSON.parse(options.body);
       const tried = [].concat(body.models || body.model || []);
@@ -2872,7 +2877,7 @@ m => m
       }
     }
     let why = (err.metadata && (typeof err.metadata.raw === "string" ? err.metadata.raw : "")) || err.message || "Request failed (" + resp.status + ")";
-    if (resp.status === 429) why = "Model limit reached. Wait a minute and try again; if it keeps happening, today's free limit may be used up. (" + why.slice(0, 120) + ")";
+    if (resp.status === 429) why = limitError(err);
     else why = plainError(why) + (why === plainError(why) ? "" : " (code " + resp.status + ")");
     return new Response(JSON.stringify({ error: { message: why.slice(0, 260) } }), { status: resp.status, headers: { "Content-Type": "application/json" } });
   }
@@ -4927,6 +4932,7 @@ m => m
   function holoShape(shape, at) { return holoAdd({ name: shape, parts: [{ shape: shape, label: shape }] }, at); }
   function holoDraw(o, now) {
     if (o.spin && !(grab && grab.o === o)) o.ry += 0.0005 * holoDt;
+    if (o.vr) { o.ry += o.vr * holoDt; o.vr *= Math.exp(-holoDt / 500); if (Math.abs(o.vr) < 0.0002) o.vr = 0; } // swipe momentum
     o.open += (o.openTo - o.open) * (1 - Math.exp(-holoDt / 130));
     const ease = 1 - Math.exp(-holoDt / 55);
     const v = o.view || (o.view = { x: o.x, y: o.y, s: o.s, rx: o.rx, ry: o.ry, rz: o.rz });
@@ -5007,6 +5013,7 @@ m => m
     return best;
   }
   function holoRemove(o) {
+    lastRemoved = o;
     holoObjs = holoObjs.filter((x) => x !== o);
     holoSel = holoObjs[holoObjs.length - 1] || null;
     grab = two = null;
@@ -5049,6 +5056,7 @@ m => m
   }
   function holoGestures(now) {
     if (airOn) { grab = two = null; hold = { key: "", since: now, done: false }; airGesture(now); return; }
+    if (starkGestures(now)) { grab = two = null; return; }
     const pinching = hands.filter((h) => h.pinch);
     if (pinching.length === 2 && holoSel) { // two pinches: resize and twist
       const a = pinching[0].at, b = pinching[1].at;
@@ -5066,14 +5074,16 @@ m => m
         if (holoExplore(p)) { grab = { o: null, last: p }; return; }
         const o = objectAt(p);
         if (o) holoSel = o;
-        grab = { o: o || holoSel, move: !!o, last: p };
+        grab = { o: o || holoSel, move: !!o, last: p, at: now, speed: 0, travel: 0 };
       } else if (grab.o) {
         const dx = p.x - grab.last.x, dy = p.y - grab.last.y;
+        if (now > grab.at && (dx || dy)) { grab.speed = Math.hypot(dx, dy) / Math.max(16, now - grab.at); grab.travel += Math.hypot(dx, dy); grab.at = now; }
+        else if (now - grab.at > 150) grab.speed = 0;
         if (grab.move) { grab.o.x += dx; grab.o.y += dy; }
         else { grab.o.ry += dx * 0.012; grab.o.rx += dy * 0.012; grab.o.spin = false; }
         grab.last = p;
       }
-    } else { grab = null; two = null; }
+    } else { flickCheck(); grab = null; two = null; }
 
     // held hand signs: Victory = new shape, Open palm = open, Fist = close, Thumb down = delete, Thumb up = spin
     const h = !pinching.length && hands.find((x) => ["Victory", "Open_Palm", "Closed_Fist", "Thumb_Down", "Thumb_Up", "Pointing_Up"].includes(x.gesture));
@@ -5133,6 +5143,7 @@ m => m
     holoObjs.forEach((o) => holoDraw(o, now));
     holoOverlay(now);
     inkDraw(hctx, W, H, "rgba(90,220,255,.35)", 11); inkDraw(hctx, W, H, "#e0fbff", 4);
+    panelDraw(now, W);
     if (snapWanted) { const done = snapWanted; snapWanted = null; done(composePicture()); }
     holoRaf = requestAnimationFrame(holoLoop);
   }
@@ -5149,7 +5160,7 @@ m => m
     holoLoop();
     if (camSide !== "user") await camStart("user").catch(camError); // hands and eyes need the front camera
     if (!trackers) camSay("Loading hand tracking…");
-    try { await holoLoad(); if (holoOn) camSay("Ready (v27). Tap Talk, then say: add a car on the left"); }
+    try { await holoLoad(); if (holoOn) camSay("Ready (v29). Tap Talk, then say: add a car on the left"); }
     catch (e) { console.warn(e); camSay("Hand tracking didn't load. Voice and typed commands still work."); }
   }
 
@@ -5433,7 +5444,7 @@ m => m
         method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + state.apiKey }, body: JSON.stringify(body), signal: ctl.signal });
       if (!resp.ok || !resp.body) {
         const data = await resp.json().catch(() => ({}));
-        throw new Error(plainError((data.error && data.error.message) || "Request failed") + " (code " + resp.status + ")");
+        throw new Error(resp.status === 429 ? limitError(data.error) : plainError((data.error && data.error.message) || "Request failed") + " (code " + resp.status + ")");
       }
       const reader = resp.body.getReader(), decoder = new TextDecoder();
       let buffer = "", text = "";
@@ -5511,6 +5522,7 @@ m => m
         }, new AbortController());
       } catch (e) { problem = holoProblem(e); }
       if (run !== camRun) return;
+      if (!obj && /free AI limit is used up/.test(problem)) break;
       if (obj) {
         camSay("Made " + name);
         if (!problem) { saved[cacheKey] = obj.src; Object.keys(saved).slice(0, -30).forEach((k) => delete saved[k]); lsSet("uac_holoCache", saved); }
@@ -5554,6 +5566,7 @@ m => m
     if (!holoOn || e.target.closest("button, input, form, #camText, #saveMenu")) return;
     const p = { x: e.clientX, y: e.clientY };
     lastPoint = { x: p.x, y: p.y, at: performance.now() };
+    if (panel && p.y < 72 + 40 + panel.lines.length * 15) { panel = null; return; }
     if (airOn) { stroke = null; airAdd(p, performance.now()); touch = { ink: true, last: p }; return; }
     if (holoExplore(p)) return;
     const o = objectAt(p);
@@ -5714,6 +5727,8 @@ m => m
     try {
       const text = (await askAI("vision", [{ type: "text", text: "Transcribe the handwriting in this image. Reply with the text only." }, { type: "image_url", image_url: { url: c.toDataURL("image/png") } }], 500)).trim();
       addNote(text);
+      inkRead = inkStamp();
+      showPanel("I read", text);
       camSay("I read: " + text.slice(0, 60));
     } catch (e) { camSay(e.message); }
   }
@@ -5727,6 +5742,7 @@ m => m
       const code = (fenced ? fenced[1] : out).trim();
       if (!/<\/html>/i.test(code)) throw new Error("The code came back incomplete. Try a simpler request.");
       studio.code = code; studio.codeName = task;
+      showPanel(task, code);
       camSay("Code ready. Say “save as html” or tap Save.");
     } catch (e) { camSay(e.message); }
   }
@@ -5761,6 +5777,7 @@ m => m
   }
   async function exportAs(kind) {
     el("saveMenu").hidden = true;
+    if (kind === "txt") await readIfNeeded(); // include what was written in the air
     if (kind === "txt") { download(fileName("txt"), summaryText(), "text/plain"); return; }
     if (kind === "html" && studio.code) { download(fileName("html"), studio.code, "text/html"); return; }
     const picture = await snapshot();
@@ -5813,6 +5830,126 @@ m => m
     return false;
   }
 
+  /* ----- floating panel: text and code appear in the air ----- */
+  let panel = null, inkRead = "", lastRemoved = null, palmTrack = null, spread = null;
+  function showPanel(title, body) {
+    panel = { title: title, lines: String(body).split("\n").slice(0, 14).map((l) => l.replace(/\t/g, "  ").slice(0, 46)), until: performance.now() + 20000 };
+  }
+  function panelDraw(now, W) {
+    if (!panel) return;
+    if (now > panel.until) { panel = null; return; }
+    const h = 40 + panel.lines.length * 15;
+    hctx.fillStyle = "rgba(4,24,40,.72)"; hctx.fillRect(14, 72, W - 28, h);
+    hctx.strokeStyle = "rgba(90,220,255,.8)"; hctx.lineWidth = 1.2; hctx.strokeRect(14, 72, W - 28, h);
+    hctx.textAlign = "left"; hctx.fillStyle = "#e0fbff"; hctx.font = "600 12px monospace"; hctx.fillText(panel.title.toUpperCase().slice(0, 40), 24, 92);
+    hctx.fillStyle = "#8fe3ff"; hctx.font = "11px monospace";
+    panel.lines.forEach((l, i) => hctx.fillText(l, 24, 112 + i * 15));
+    hctx.textAlign = "center";
+  }
+  const inkStamp = () => strokes.length + ":" + strokes.reduce((n, s) => n + s.length, 0);
+  async function readIfNeeded() { if (strokes.length && inkRead !== inkStamp()) await airRead(); }
+  async function textFile(topic, literal) {
+    let body = literal;
+    if (topic) {
+      if (!state.apiKey) { camSay("Add your OpenRouter key in Settings."); return; }
+      camSay("Writing about " + topic + "…");
+      try { body = (await askAI("fast", "Write a short plain-text document about " + topic + ". No markdown.", 900)).trim(); }
+      catch (e) { camSay(e.message); return; }
+    }
+    if (body) addNote(body); else await readIfNeeded();
+    if (!studio.text && !holoObjs.length) { camSay("Nothing to save yet. Write in the air, or say: text file saying hello"); return; }
+    showPanel("text file", body || studio.text || summaryText());
+    download("power notes.txt", body || studio.text || summaryText(), "text/plain");
+  }
+  async function codeFromWriting() {
+    await readIfNeeded();
+    if (studio.text) codeMake(studio.text.split("\n").pop());
+  }
+
+  /* ----- understand speech loosely: key words anywhere in the sentence ----- */
+  function looseStudio(t) {
+    if (/\b(stop|end|close|finish|off) (the )?(air )?(writing|drawing)\b/.test(t)) { airSet(false); return true; }
+    if (/\b(clear|delete|erase|remove)\b.*\b(writing|drawing|ink)\b/.test(t)) { strokes = []; stroke = null; camSay("Writing cleared"); return true; }
+    if (/\bread\b.*\b(writing|drawing|it|air)\b/.test(t)) { airRead(); return true; }
+    if (/\b(txt|text)( file)?\b/.test(t) && /\b(create|make|save|download|export|generate|write|new|give)\b/.test(t) && !/^(note|take a note|write down)\b/.test(t)) {
+      const about = t.match(/\b(?:about|on the topic of)\s+(.+)$/), say = t.match(/\b(?:saying|that says|with the words?|containing)\s+(.+)$/);
+      textFile(about && about[1], say && say[1]);
+      return true;
+    }
+    if (/\b(code|coding|program|app|application|website|web page|html file)\b/.test(t) && !/^(save|download|export|open|load|close)\b/.test(t)) {
+      const task = t.replace(/^((create|make|build|write|generate|give|do|new)( me)?\s+)+/, "").replace(/\b(in|on) (the )?air\b/g, "").trim();
+      const empty = !task.replace(/\b(a|an|the|some|code|coding|program|for|of|to|from|my|writing|it|this|html|file|me)\b/g, "").trim();
+      if (empty) {
+        if (strokes.length) codeFromWriting();
+        else { airSet(true); camSay("Write your idea in the air, then say: make code"); }
+      } else codeMake(task.replace(/^(code|program)( (for|of|to))?\s+/, ""));
+      return true;
+    }
+    if (/\b(write|writing|draw|drawing|right mode)\b/.test(t) && (/\b(air|mode|start)\b/.test(t) || /^(write|draw|writing|drawing)$/.test(t))) { airSet(true); return true; }
+    return false;
+  }
+  function looseAction(t) {
+    if (/^(create|build|design|generate|add)\b/.test(t) || /^make (a|an|one|two) /.test(t)) return false;
+    if (/\b(undo|bring (it |that )?back|restore)\b/.test(t)) {
+      if (lastRemoved) { holoObjs.push(lastRemoved); holoSel = lastRemoved; delete lastRemoved.view; camSay("Restored " + lastRemoved.name); lastRemoved = null; }
+      return true;
+    }
+    if (/\b(delete|remove|erase|clear|throw)\b.*\b(all|everything)\b/.test(t)) { holoObjs = []; holoSel = null; grab = two = null; panel = null; camSay("Cleared"); return true; }
+    if (/^(close|hide) (the )?(panel|code|text)$/.test(t)) { panel = null; return true; }
+    if (/\bproject\b/.test(t) || /^(put|place|move|keep)\b/.test(t)) return false;
+    const named = holoObjs.slice().reverse().find((o) => t.indexOf(o.name.toLowerCase()) >= 0);
+    const acts = [
+      [/\b(delete|remove|erase|throw( it)? away)\b/, (o) => { holoRemove(o); return "Deleted "; }],
+      [/\b(open|explode|disassemble|expand|inside|break it down)\b/, (o) => { o.openTo = 1; return "Opened "; }],
+      [/\b(close|assemble|combine|join)\b/, (o) => { o.openTo = 0; return "Closed "; }],
+      [/\b(stop|freeze)\b/, (o) => { o.spin = false; o.vr = 0; return "Stopped "; }],
+      [/\b(rotate|spin|turn)\b/, (o) => { o.spin = true; return "Spinning "; }],
+      [/\b(bigger|larger|enlarge|increase|zoom in)\b/, (o) => { o.s *= 1.3; return "Bigger "; }],
+      [/\b(smaller|shrink|decrease|reduce|zoom out)\b/, (o) => { o.s *= 0.75; return "Smaller "; }]
+    ];
+    const act = acts.find((a) => a[0].test(t));
+    if (!act || (!named && t.split(" ").length > 5)) return false;
+    const o = named || holoSel;
+    if (!o) { camSay("Create something first."); return true; }
+    holoSel = o;
+    camSay(act[1](o) + o.name);
+    return true;
+  }
+
+  /* ----- Stark gestures: spread two palms to take apart, swipe to spin, flick to throw away ----- */
+  function starkGestures(now) {
+    const palms = hands.filter((h) => h.gesture === "Open_Palm");
+    if (palms.length === 2 && holoSel) {
+      const d = dist(palms[0].pts[9], palms[1].pts[9]);
+      if (!spread) spread = { d: d, from: holoSel.openTo };
+      holoSel.openTo = Math.max(0, Math.min(1, spread.from + (d - spread.d) / (holoCanvas.clientWidth * 0.3)));
+      hctx.strokeStyle = "rgba(90,220,255,.7)"; hctx.lineWidth = 1.5; hctx.setLineDash([6, 6]);
+      hctx.beginPath(); hctx.moveTo(palms[0].pts[9].x, palms[0].pts[9].y); hctx.lineTo(palms[1].pts[9].x, palms[1].pts[9].y); hctx.stroke(); hctx.setLineDash([]);
+      hold = { key: "Open_Palm", since: now, seen: now, done: true };
+      palmTrack = null;
+      return true;
+    }
+    spread = null;
+    if (palms.length === 1 && hands.length === 1) {
+      const p = palms[0].pts[9];
+      if (palmTrack && now > palmTrack.at) {
+        const speed = (p.x - palmTrack.x) / (now - palmTrack.at);
+        if (Math.abs(speed) > 0.3) hold = { key: "Open_Palm", since: now, seen: now, done: false }; // moving: not a "hold to open"
+        if (Math.abs(speed) > 0.9 && holoSel && now - (palmTrack.swiped || 0) > 500) {
+          holoSel.vr = Math.sign(speed) * 0.014; holoSel.spin = false; palmTrack.swiped = now; camSay("Swipe");
+        }
+      }
+      if (!palmTrack || Math.abs(p.x - palmTrack.x) > 1) palmTrack = { x: p.x, y: p.y, at: now, swiped: palmTrack ? palmTrack.swiped : 0 };
+    } else palmTrack = null;
+    return false;
+  }
+  function flickCheck() { // a fast pinch-and-release throws the object away
+    if (grab && grab.move && grab.o && grab.speed > 1.3 && grab.travel > 90) {
+      const o = grab.o;
+      lastRemoved = o; holoRemove(o); camSay("Threw away " + o.name + ". Say undo to get it back.");
+    }
+  }
+
   /* In hologram mode speech never goes to chat: it is a command, an object to build, or ignored. */
   function holoCommand(text) {
     let t = text.trim().toLowerCase().replace(/[.!?,]+$/, "").replace(/\s+/g, " ");
@@ -5823,7 +5960,7 @@ m => m
       .replace(/^(show( me)?|give me|draw( me)?|bring( me)?|get me|generate me)\s+(?=\S)/, "create ")
       .replace(/^(at|and) (?=(a|an) )/, "add ").replace(/^(create|make|add) (me )?(a |an )?(prototype|model|hologram) of /, "create ");
     const verb = t.match(/\b(create|make|build|design|generate|add|place|put)\b.*$/);
-    if (verb && verb.index > 0 && !/^(on|to|at|in|here|there)\b/.test(t)) t = verb[0];
+    if (verb && verb.index > 0 && !/\b(code|program|app|website|txt|text|writing)\b/.test(t) && !/^(on|to|at|in|here|there)\b/.test(t)) t = verb[0];
     if (holoRun(t)) return true;
     if (!holoOn) return false;
     const bare = t.replace(/^(a|an|one|another) /, "");
@@ -5834,7 +5971,7 @@ m => m
   }
   function holoRun(text) {
     const t = text;
-    if (holoOn && studioCommand(t)) return true;
+    if (holoOn && (looseStudio(t) || studioCommand(t) || looseAction(t))) return true;
     if (/^(scan|copy)( (it|this|that|the object))?$|prototype( of)?( (it|this|that))?$/.test(t)) { holoScan(); return true; }
     if (/^(jarvis|hologram|holo)( mode| style| look)?$/.test(t)) { holoSetStyle("jarvis"); return true; }
     if (/^(real|realistic)( mode| colou?rs?| style| look)$/.test(t)) { holoSetStyle("real"); return true; }
