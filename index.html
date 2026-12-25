@@ -411,6 +411,11 @@ m => m
 #camStatus:not(:empty){background:rgba(8,15,35,.6);border-radius:999px;padding:8px 14px}
 #camTools{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 #cam button,#cam #camText{backdrop-filter:none}
+#camScan,#camWrite,#camSave{display:none}
+#cam.holo #camWrite,#cam.holo #camSave{display:block}
+#cam.holo #camTools{grid-template-columns:repeat(3,1fr)!important}
+#saveMenu{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:8px}
+#saveMenu[hidden]{display:none}
 #camScan{display:none}
 #camStyle{display:none}
 #cam.holo #camStyle{display:block}
@@ -432,8 +437,9 @@ m => m
         <input id="camInput" placeholder="Ask, or say: create a car" style="flex:1;min-width:0;border-radius:999px;padding:10px 14px;background:rgba(8,15,35,.75);color:#fff;border:1px solid rgba(103,232,249,.4);font-size:16px">
         <button style="padding:10px 18px">Send</button>
       </form>
+      <div id="saveMenu" hidden><button type="button" data-save="png">🖼 Picture .png</button><button type="button" data-save="txt">📄 Text .txt</button><button type="button" data-save="html">🌐 Web page .html</button><button type="button" data-save="project">📁 Save project</button><button type="button" data-save="open">📂 Open last</button><button type="button" data-save="read">🔤 Read writing</button></div>
       <div id="camTools">
-        <button id="camHolo" type="button">🧊 Hologram</button><button id="camTalk" type="button">🎤 Talk</button><button id="camScan" type="button">📦 Scan</button><button id="camLook" type="button">🔍 Analyze</button><button id="camFlip" type="button">🔄 Flip</button><button id="camLive" type="button">🔴 Live</button><button id="camBoth" type="button">📸 Both</button>
+        <button id="camHolo" type="button">🧊 Hologram</button><button id="camTalk" type="button">🎤 Talk</button><button id="camScan" type="button">📦 Scan</button><button id="camLook" type="button">🔍 Analyze</button><button id="camFlip" type="button">🔄 Flip</button><button id="camWrite" type="button">✍️ Write</button><button id="camSave" type="button">💾 Save</button><button id="camLive" type="button">🔴 Live</button><button id="camBoth" type="button">📸 Both</button>
       </div>
     </div>
   </div>
@@ -4763,6 +4769,15 @@ m => m
   el("camBoth").addEventListener("click", () => camAsk("", false, true));
   el("camLive").addEventListener("click", () => camSetLive(!camLiveTimer));
   el("camScan").addEventListener("click", holoScan);
+  el("camWrite").addEventListener("click", () => airSet(!airOn));
+  el("camSave").addEventListener("click", () => { el("saveMenu").hidden = !el("saveMenu").hidden; });
+  el("saveMenu").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const kind = b.dataset.save;
+    el("saveMenu").hidden = true;
+    if (kind === "project") projectSave(); else if (kind === "open") projectOpen(); else if (kind === "read") airRead(); else exportAs(kind);
+  });
   el("camStyle").addEventListener("click", () => holoSetStyle(holoStyle === "jarvis" ? "real" : "jarvis"));
   el("camHolo").addEventListener("click", () => holoSet(!holoOn));
   el("camTalk").addEventListener("click", () => camSetTalk(!camTalk));
@@ -4898,9 +4913,10 @@ m => m
     return parts;
   }
   function holoAdd(spec, at) {
-    const parts = holoParts(Array.isArray(spec.parts) ? spec.parts : []);
+    const raw = JSON.parse(JSON.stringify(Array.isArray(spec.parts) ? spec.parts : []));
+    const parts = holoParts(raw);
     const k = holoObjs.length;
-    const o = { name: String(spec.name || "object").slice(0, 30), parts: parts, x: at ? at.x : holoCanvas.clientWidth * (0.5 + [0, -0.22, 0.22][k % 3]),
+    const o = { name: String(spec.name || "object").slice(0, 30), parts: parts, src: raw, x: at ? at.x : holoCanvas.clientWidth * (0.5 + [0, -0.22, 0.22][k % 3]),
       y: at ? at.y : holoCanvas.clientHeight * 0.4, s: Math.min(holoCanvas.clientWidth, holoCanvas.clientHeight) * 0.34,
       rx: -0.3, ry: 0.35, rz: 0, spin: true, open: 0, openTo: 0, born: performance.now() };
     holoObjs.push(o);
@@ -5032,6 +5048,7 @@ m => m
     }
   }
   function holoGestures(now) {
+    if (airOn) { grab = two = null; hold = { key: "", since: now, done: false }; airGesture(now); return; }
     const pinching = hands.filter((h) => h.pinch);
     if (pinching.length === 2 && holoSel) { // two pinches: resize and twist
       const a = pinching[0].at, b = pinching[1].at;
@@ -5115,6 +5132,8 @@ m => m
     try { holoTrack(now); holoGestures(now); } catch (e) { console.warn("Tracking", e); }
     holoObjs.forEach((o) => holoDraw(o, now));
     holoOverlay(now);
+    inkDraw(hctx, W, H, "rgba(90,220,255,.35)", 11); inkDraw(hctx, W, H, "#e0fbff", 4);
+    if (snapWanted) { const done = snapWanted; snapWanted = null; done(composePicture()); }
     holoRaf = requestAnimationFrame(holoLoop);
   }
   async function holoSet(on) {
@@ -5124,13 +5143,13 @@ m => m
     el("camHolo").classList.toggle("on", on);
     cancelAnimationFrame(holoRaf);
     hands = []; body = gaze = grab = two = null;
-    if (!on) { hctx.clearRect(0, 0, holoCanvas.width, holoCanvas.height); if (gl) gl.clear(gl.COLOR_BUFFER_BIT); return; }
+    if (!on) { airOn = false; stroke = null; el("camWrite").classList.remove("on"); el("saveMenu").hidden = true; hctx.clearRect(0, 0, holoCanvas.width, holoCanvas.height); if (gl) gl.clear(gl.COLOR_BUFFER_BIT); return; }
     camSetLive(false);
     el("camText").textContent = "";
     holoLoop();
     if (camSide !== "user") await camStart("user").catch(camError); // hands and eyes need the front camera
     if (!trackers) camSay("Loading hand tracking…");
-    try { await holoLoad(); if (holoOn) camSay("Ready (v26). Tap Talk, then say: add a car on the left"); }
+    try { await holoLoad(); if (holoOn) camSay("Ready (v27). Tap Talk, then say: add a car on the left"); }
     catch (e) { console.warn(e); camSay("Hand tracking didn't load. Voice and typed commands still work."); }
   }
 
@@ -5402,9 +5421,9 @@ m => m
   }
   async function holoStream(model, idea, onText, ctl, image) {
     let alarm = setTimeout(() => ctl.abort(), 25000); // silent model: try the next one
-    const body = { model: model, provider: { sort: "latency" }, reasoning: { effort: "low" }, max_tokens: 7000, stream: true, messages: [
+    const body = { model: model, provider: { sort: "latency" }, reasoning: { effort: "low" }, max_tokens: 4000, stream: true, messages: [
       { role: "system", content: 'You are an expert product 3D modeller. Build a REALISTIC model of the real object, with its true anatomy and proportions: every visible component (for earbuds: charging case, lid, both buds, stems, ear tips, speaker mesh, microphones, light, port), never a few flat symbols. ' +
-        'Output ONLY one JSON object per line, one line per part, 15 to 45 parts, biggest first, no other text:\n{"label":"stem","shape":"tube","path":[[0.4,0.5,0],[0.42,0.2,0.03],[0.4,0,0]],"radius":0.07,"color":"#f1f5f9"}\n{"label":"case","shape":"roundbox","size":[1.5,0.75,0.8],"pos":[0,-0.5,0],"rot":[0,0,0],"color":"#f1f5f9"}\n' +
+        'Output ONLY one JSON object per line, one line per part, 10 to 28 parts, biggest first, no other text:\n{"label":"stem","shape":"tube","path":[[0.4,0.5,0],[0.42,0.2,0.03],[0.4,0,0]],"radius":0.07,"color":"#f1f5f9"}\n{"label":"case","shape":"roundbox","size":[1.5,0.75,0.8],"pos":[0,-0.5,0],"rot":[0,0,0],"color":"#f1f5f9"}\n' +
         'shapes: roundbox (rounded corners), box, sphere (ellipsoid), capsule, cylinder, cone, torus, pyramid, tube (path points + radius, for wires, handles, stems, frames), lathe ("profile":[[radius,y],...] spun around y, plus pos, for bottles, cups, nozzles, tips, wheels). ' +
         'y is up, +z faces the viewer. size = full width,height,depth. pos = part centre. rot in degrees. cylinder, cone, torus, capsule axes point along y. Keep coordinates between -2 and 2. Parts must touch or fit together. Use true real-world colours exactly as the object looks (black rubber tyres, brown wood, silver metal), never neon or rainbow colours, and add "material": "metal", "gloss", "matte" or "glow" to each line. For anything electronic also include the inside: circuit board, chip, battery, motor, speaker, wiring, with those words in the labels.' },
       { role: "user", content: image ? [{ type: "text", text: idea }, { type: "image_url", image_url: { url: image } }] : idea }
@@ -5469,6 +5488,9 @@ m => m
       camSay("Made " + name);
       return;
     }
+    const saved = lsGet("uac_holoCache", {}) || {};
+    const cacheKey = name.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(saved, cacheKey)) { holoAdd({ name: name, parts: saved[cacheKey] }, at); camSay("Made " + name); return; }
     if (!state.apiKey) { camSay("Add your OpenRouter key in Settings."); return; }
     camSay("Designing " + name + "…");
     const run = camRun;
@@ -5484,12 +5506,16 @@ m => m
           if (list.length <= count) return;
           count = list.length;
           if (!obj) obj = holoAdd({ name: name, parts: list }, at);
-          else obj.parts = holoParts(list);
+          else { obj.src = list; obj.parts = holoParts(list); }
           camSay("Building " + name + "… " + count + " parts");
         }, new AbortController());
       } catch (e) { problem = holoProblem(e); }
       if (run !== camRun) return;
-      if (obj) { camSay("Made " + name); return; }
+      if (obj) {
+        camSay("Made " + name);
+        if (!problem) { saved[cacheKey] = obj.src; Object.keys(saved).slice(0, -30).forEach((k) => delete saved[k]); lsSet("uac_holoCache", saved); }
+        return;
+      }
     }
     camSay(problem || "No design came back. Try a simpler name.");
   }
@@ -5513,7 +5539,7 @@ m => m
           count = list.length;
           const name = String(list[0].object || "scanned object");
           if (!obj) obj = holoAdd({ name: name, parts: list });
-          else obj.parts = holoParts(list);
+          else { obj.src = list; obj.parts = holoParts(list); }
           camSay("Building " + obj.name + "… " + count + " parts");
         }, new AbortController(), shot);
       } catch (e) { problem = holoProblem(e); }
@@ -5525,22 +5551,24 @@ m => m
 
   let touch = null;
   el("cam").addEventListener("pointerdown", (e) => {
-    if (!holoOn || e.target.closest("button, input, form, #camText")) return;
+    if (!holoOn || e.target.closest("button, input, form, #camText, #saveMenu")) return;
     const p = { x: e.clientX, y: e.clientY };
     lastPoint = { x: p.x, y: p.y, at: performance.now() };
+    if (airOn) { stroke = null; airAdd(p, performance.now()); touch = { ink: true, last: p }; return; }
     if (holoExplore(p)) return;
     const o = objectAt(p);
     if (o) holoSel = o;
     touch = { move: !!o, last: p };
   });
   el("cam").addEventListener("pointermove", (e) => {
+    if (touch && touch.ink) { airAdd({ x: e.clientX, y: e.clientY }, performance.now()); return; }
     if (!touch || !holoSel) return;
     const dx = e.clientX - touch.last.x, dy = e.clientY - touch.last.y;
     if (touch.move) { holoSel.x += dx; holoSel.y += dy; }
     else { holoSel.ry += dx * 0.012; holoSel.rx += dy * 0.012; holoSel.spin = false; }
     touch.last = { x: e.clientX, y: e.clientY };
   });
-  ["pointerup", "pointercancel"].forEach((t) => el("cam").addEventListener(t, () => { touch = null; }));
+  ["pointerup", "pointercancel"].forEach((t) => el("cam").addEventListener(t, () => { if (touch && touch.ink) stroke = null; touch = null; }));
 
   /* Voice and typed commands. Returns false for ordinary questions, so Power answers those. */
   let lastPoint = null; // where your finger last was, by hand or touch, for "here"
@@ -5605,6 +5633,186 @@ m => m
     });
     return done;
   }
+  /* ----- more instant gadgets ----- */
+  const BK = "#1f2937", GY = "#9ca3af", LT = "#e5e7eb";
+  const rows = (cols, lines, fn) => [].concat(...Array.from({ length: lines }, (_, r) => Array.from({ length: cols }, (_, c) => fn(c, r))));
+  Object.assign(HOLO_READY, {
+    drone: () => [P("body", "roundbox", [.7, .25, .5], [0, 0, 0], GY), P("camera lens", "sphere", [.18, .18, .18], [0, -.18, .22], BK), P("battery", "box", [.4, .12, .3], [0, 0, 0], "#fbbf24")].concat(
+      ...[[-.7, -.5], [-.7, .5], [.7, -.5], [.7, .5]].map((w) => [{ label: "arm", shape: "tube", path: [[0, 0, 0], [w[0], .05, w[1]]], radius: .05, color: BK },
+        P("motor", "cylinder", [.18, .2, .18], [w[0], .12, w[1]], GY), P("propeller", "roundbox", [.65, .02, .08], [w[0], .25, w[1]], LT, [0, w[0] * w[1] > 0 ? 45 : -45, 0])])),
+    tv: () => [P("frame", "roundbox", [2, 1.15, .1], [0, 0, 0], BK), P("screen", "box", [1.9, 1.05, .02], [0, 0, .06], "#1d4ed8"), P("stand neck", "box", [.18, .3, .08], [0, -.7, 0], GY),
+      P("stand", "roundbox", [.8, .06, .4], [0, -.86, 0], GY), P("circuit board", "box", [.8, .5, .02], [0, -.1, -.02], "#16a34a")],
+    remote: () => [P("body", "roundbox", [.55, 1.8, .2], [0, 0, 0], BK), P("power button", "cylinder", [.12, .05, .12], [-.13, .72, .11], "#dc2626", [90, 0, 0]), P("ir led", "sphere", [.1, .08, .08], [0, .92, 0], "#dc2626"),
+      P("direction button", "torus", [.34, .1, .34], [0, .38, .11], GY, [90, 0, 0]), P("ok button", "cylinder", [.13, .05, .13], [0, .38, .12], LT, [90, 0, 0]), P("battery", "cylinder", [.16, .7, .16], [0, -.45, -.02], "#fbbf24")].concat(
+      rows(3, 4, (c, r) => P("number button", "sphere", [.11, .11, .07], [(c - 1) * .15, .05 - r * .18, .11], LT))),
+    speaker: () => [P("cabinet", "roundbox", [1, 1.6, .7], [0, 0, 0], BK), P("woofer", "torus", [.7, .2, .7], [0, -.3, .37], GY, [90, 0, 0]), P("woofer cone", "cone", [.55, .15, .55], [0, -.3, .36], "#374151", [-90, 0, 0]),
+      P("tweeter", "sphere", [.3, .3, .12], [0, .45, .37], LT), P("status light", "sphere", [.06, .06, .04], [0, .72, .36], "#3b82f6"), P("battery", "box", [.6, .3, .3], [0, -.6, 0], "#fbbf24"), P("circuit board", "box", [.7, .5, .05], [0, .2, -.2], "#16a34a")],
+    router: () => [P("body", "roundbox", [1.8, .3, 1.1], [0, 0, 0], BK), P("circuit board", "box", [1.5, .04, .9], [0, 0, 0], "#16a34a"), P("chip", "box", [.3, .08, .3], [.1, .05, 0], "#111827")].concat(
+      [-.7, .7].map((x) => P("antenna", "cylinder", [.09, 1.1, .09], [x, .65, -.45], BK)), [0, 1, 2, 3, 4].map((i) => P("status light", "sphere", [.06, .06, .04], [-.4 + i * .2, 0, .56], "#4ade80"))),
+    keyboard: () => [P("base", "roundbox", [2.4, .15, .95], [0, 0, 0], BK), P("circuit board", "box", [2.2, .02, .8], [0, -.02, 0], "#16a34a"), P("space bar", "roundbox", [.9, .09, .14], [0, .1, .32], LT)].concat(
+      rows(11, 4, (c, r) => P("key", "roundbox", [.17, .09, .14], [(c - 5) * .2, .1, -.32 + r * .16], LT))),
+    camera: () => [P("body", "roundbox", [1.6, 1, .6], [0, 0, 0], BK), P("lens barrel", "cylinder", [.75, .45, .75], [0, -.02, .48], GY, [90, 0, 0]), P("lens glass", "sphere", [.52, .52, .18], [0, -.02, .7], "#22313f"),
+      P("viewfinder", "roundbox", [.45, .25, .4], [-.3, .6, 0], BK), P("shutter button", "cylinder", [.18, .14, .18], [.55, .56, 0], LT), P("flash glass", "box", [.22, .14, .04], [.55, .3, .31], "#fff6cf"), P("battery", "box", [.3, .6, .35], [.55, -.1, 0], "#fbbf24")],
+    "power bank": () => [P("case", "roundbox", [.9, 1.7, .3], [0, 0, 0], BK), P("battery", "cylinder", [.3, 1.4, .24], [-.18, -.05, 0], "#2563eb"), P("battery", "cylinder", [.3, 1.4, .24], [.18, -.05, 0], "#2563eb"),
+      P("circuit board", "box", [.7, .18, .06], [0, .74, 0], "#16a34a"), P("usb port", "box", [.26, .08, .12], [-.18, .87, 0], LT)].concat([0, 1, 2, 3].map((i) => P("status light", "sphere", [.07, .07, .04], [-.2 + i * .13, .5, .16], "#4ade80"))),
+    "game controller": () => [P("body", "roundbox", [1.8, .75, .35], [0, 0, 0], BK), P("grip", "capsule", [.5, .9, .4], [-.7, -.4, 0], BK, [0, 0, -25]), P("grip", "capsule", [.5, .9, .4], [.7, -.4, 0], BK, [0, 0, 25]),
+      P("stick", "sphere", [.28, .28, .24], [-.3, -.14, .24], GY), P("stick", "sphere", [.28, .28, .24], [.3, -.14, .24], GY), P("d-pad", "box", [.35, .11, .08], [-.6, .12, .2], GY), P("d-pad", "box", [.11, .35, .08], [-.6, .12, .2], GY),
+      P("battery", "box", [.7, .3, .12], [0, .08, 0], "#fbbf24")].concat([[.6, .28, "#facc15"], [.76, .12, "#ef4444"], [.6, -.04, "#22c55e"], [.44, .12, "#3b82f6"]].map((b) => P("button", "sphere", [.13, .13, .09], [b[0], b[1], .19], b[2]))),
+    fan: () => [P("base", "cylinder", [.9, .12, .9], [0, -1, 0], LT), P("pole", "cylinder", [.12, 1, .12], [0, -.5, 0], GY), P("motor", "sphere", [.35, .35, .45], [0, .25, -.1], LT), P("guard frame", "torus", [1.5, .2, 1.5], [0, .25, .18], GY, [90, 0, 0])].concat(
+      [0, 120, 240].map((d) => P("blade", "sphere", [.28, .62, .06], [-Math.sin(d * Math.PI / 180) * .34, .25 + Math.cos(d * Math.PI / 180) * .34, .18], "#60a5fa", [0, 0, d])))
+  });
+  Object.assign(HOLO_ALIAS, { television: "tv", "tv remote": "remote", "remote control": "remote", "bluetooth speaker": "speaker", "wifi router": "router", "wi-fi router": "router",
+    powerbank: "power bank", controller: "game controller", gamepad: "game controller", "digital camera": "camera", quadcopter: "drone", "table fan": "fan" });
+
+  /* ----- studio: air writing, notes, code, saved projects and downloads ----- */
+  let airOn = false, strokes = [], stroke = null, penSeen = 0, studio = { text: "", code: "", codeName: "" }, snapWanted = null;
+  function airSet(on) {
+    airOn = on; stroke = null;
+    el("camWrite").classList.toggle("on", on);
+    camSay(on ? "Air writing. Point one finger to write, open your hand to stop." : "Writing off");
+  }
+  function airAdd(p, now) {
+    if (!stroke || now - penSeen > 250) { stroke = []; strokes.push(stroke); }
+    penSeen = now;
+    const last = stroke[stroke.length - 1];
+    const q = { x: p.x / holoCanvas.clientWidth, y: p.y / holoCanvas.clientHeight };
+    if (!last || Math.hypot((q.x - last.x) * holoCanvas.clientWidth, (q.y - last.y) * holoCanvas.clientHeight) > 3) stroke.push(q);
+  }
+  function airGesture(now) { // one finger (or a pinch) is the pen; anything else lifts it
+    const h = hands.find((x) => x.gesture === "Pointing_Up" || x.pinch);
+    if (h) airAdd(h.pinch ? h.at : h.pts[8], now);
+    else if (hands.length) stroke = null;
+  }
+  function inkDraw(ctx, W, H, color, width) {
+    ctx.lineCap = ctx.lineJoin = "round"; ctx.strokeStyle = color; ctx.lineWidth = width;
+    strokes.forEach((s) => {
+      ctx.beginPath();
+      s.forEach((p, i) => ctx[i ? "lineTo" : "moveTo"](p.x * W, p.y * H));
+      if (s.length === 1) ctx.lineTo(s[0].x * W + 0.1, s[0].y * H);
+      ctx.stroke();
+    });
+  }
+  async function askAI(pool, content, maxTokens) {
+    await useAllowedModels();
+    const resp = await orFetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + state.apiKey },
+      body: JSON.stringify({ models: MODEL_POOLS[pool], provider: { sort: "latency" }, max_tokens: maxTokens, messages: [{ role: "user", content: content }] })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || data.error) throw new Error(plainError((data.error && data.error.message) || "Request failed"));
+    const out = data.choices && data.choices[0] && data.choices[0].message.content;
+    if (!out) throw new Error("No answer. Try again.");
+    return String(out);
+  }
+  async function airRead() {
+    if (!strokes.length) { camSay("Write something first."); return; }
+    if (!state.apiKey) { camSay("Add your OpenRouter key in Settings."); return; }
+    const c = document.createElement("canvas"); c.width = 600; c.height = Math.round(600 * holoCanvas.clientHeight / holoCanvas.clientWidth);
+    const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+    inkDraw(x, c.width, c.height, "#000", 7);
+    camSay("Reading your writing…");
+    try {
+      const text = (await askAI("vision", [{ type: "text", text: "Transcribe the handwriting in this image. Reply with the text only." }, { type: "image_url", image_url: { url: c.toDataURL("image/png") } }], 500)).trim();
+      addNote(text);
+      camSay("I read: " + text.slice(0, 60));
+    } catch (e) { camSay(e.message); }
+  }
+  function addNote(text) { studio.text += (studio.text ? "\n" : "") + text; }
+  async function codeMake(task) {
+    if (!state.apiKey) { camSay("Add your OpenRouter key in Settings."); return; }
+    camSay("Coding " + task + "… this can take a minute.");
+    try {
+      const out = await askAI("code", "Write " + task + " as ONE complete, self-contained HTML file with inline CSS and JavaScript that works offline on a phone and a PC. Reply with the code only.", 8000);
+      const fenced = out.match(/```(?:html)?\s*([\s\S]*?)```/i);
+      const code = (fenced ? fenced[1] : out).trim();
+      if (!/<\/html>/i.test(code)) throw new Error("The code came back incomplete. Try a simpler request.");
+      studio.code = code; studio.codeName = task;
+      camSay("Code ready. Say “save as html” or tap Save.");
+    } catch (e) { camSay(e.message); }
+  }
+
+  const fileName = (ext) => "power " + (studio.codeName && ext === "html" ? studio.codeName : "project").replace(/[^\p{L}\p{M}\p{N} _-]/gu, "").slice(0, 40).trim() + "." + ext;
+  function download(name, data, type) {
+    const url = data instanceof Blob ? URL.createObjectURL(data) : URL.createObjectURL(new Blob([data], { type: type }));
+    const a = document.createElement("a");
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    camSay("Saved " + name);
+  }
+  function snapshot() { return new Promise((done) => { snapWanted = done; }); } // taken right after the next frame is drawn
+  function composePicture() {
+    const W = holoCanvas.width, H = holoCanvas.height, c = document.createElement("canvas");
+    c.width = W; c.height = H;
+    const x = c.getContext("2d"), vw = camVideo.videoWidth, vh = camVideo.videoHeight;
+    x.fillStyle = "#000"; x.fillRect(0, 0, W, H);
+    if (vw) {
+      const k = Math.max(W / vw, H / vh);
+      x.save();
+      if (camSide === "user") { x.translate(W, 0); x.scale(-1, 1); }
+      x.drawImage(camVideo, (W - vw * k) / 2, (H - vh * k) / 2, vw * k, vh * k);
+      x.restore();
+    }
+    x.drawImage(holoGlCanvas, 0, 0, W, H); x.drawImage(holoCanvas, 0, 0);
+    return c;
+  }
+  function summaryText() {
+    const list = holoObjs.map((o) => o.name + ": " + Array.from(new Set(o.parts.map((p) => p.label))).join(", "));
+    return [studio.text && "NOTES\n" + studio.text, list.length && "OBJECTS\n" + list.join("\n"), studio.code && "CODE\n" + studio.code].filter(Boolean).join("\n\n") || "Nothing saved yet.";
+  }
+  async function exportAs(kind) {
+    el("saveMenu").hidden = true;
+    if (kind === "txt") { download(fileName("txt"), summaryText(), "text/plain"); return; }
+    if (kind === "html" && studio.code) { download(fileName("html"), studio.code, "text/html"); return; }
+    const picture = await snapshot();
+    if (kind === "png") { picture.toBlob((blob) => download(fileName("png"), blob), "image/png"); return; }
+    download(fileName("html"), '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Power project</title><body style="background:#050b18;color:#bdf4ff;font:16px sans-serif;padding:16px"><h1>Power project</h1><img style="max-width:100%" src="' +
+      picture.toDataURL("image/jpeg", 0.85) + '"><pre style="white-space:pre-wrap">' + escapeHtml(summaryText()) + "</pre>", "text/html");
+  }
+
+  const projects = () => { const list = lsGet("uac_holoProjects", []); return Array.isArray(list) ? list : []; };
+  function projectSave(name) {
+    const W = holoCanvas.clientWidth, H = holoCanvas.clientHeight;
+    const item = { name: name || "project " + (projects().length + 1), text: studio.text, code: studio.code, codeName: studio.codeName, strokes: strokes,
+      objects: holoObjs.map((o) => ({ name: o.name, parts: o.src, x: o.x / W, y: o.y / H, s: o.s / Math.min(W, H) })) };
+    try {
+      localStorage.setItem("uac_holoProjects", JSON.stringify([item].concat(projects().filter((p) => p.name !== item.name)).slice(0, 10)));
+      camSay("Saved " + item.name);
+    } catch (e) { camSay("Phone storage is full, so it wasn't saved."); }
+  }
+  function projectOpen(name) {
+    const all = projects(), item = name ? all.find((p) => p.name.toLowerCase() === name) : all[0];
+    el("saveMenu").hidden = true;
+    if (!item) { camSay(name ? "No project called " + name : "No saved project yet."); return; }
+    const W = holoCanvas.clientWidth, H = holoCanvas.clientHeight;
+    holoObjs = []; holoSel = null; grab = two = null; stroke = null;
+    studio = { text: item.text || "", code: item.code || "", codeName: item.codeName || "" };
+    strokes = item.strokes || [];
+    (item.objects || []).forEach((o) => { const made = holoAdd({ name: o.name, parts: o.parts }, { x: o.x * W, y: o.y * H }); made.s = o.s * Math.min(W, H); });
+    camSay("Opened " + item.name);
+  }
+  function studioCommand(t) {
+    if (/^(write|air write|writing mode|start writing|draw)( mode)?( in (the )?air)?$/.test(t)) { airSet(true); return true; }
+    if (/^(stop|end|close) (writing|drawing)( mode)?$/.test(t)) { airSet(false); return true; }
+    if (/^(clear|delete|erase) (the )?(writing|drawing|ink)$/.test(t)) { strokes = []; stroke = null; camSay("Writing cleared"); return true; }
+    if (/^read (my |the )?(writing|drawing|it)$/.test(t)) { airRead(); return true; }
+    const note = t.match(/^(?:note|take a note|write down|save text)[: ]+(.+)$/);
+    if (note) { addNote(note[1]); camSay("Noted: " + note[1].slice(0, 60)); return true; }
+    const as = t.match(/^(?:save|download|export)(?: it| this| project)? (?:as |to )?(?:a )?\.?(png|txt|text|html|exe)(?: file)?$/);
+    if (as) {
+      if (as[1] === "exe") camSay("A web page can't build .exe files. Say “save as html”; it opens on any PC.");
+      else exportAs(as[1] === "text" ? "txt" : as[1]);
+      return true;
+    }
+    const keep = t.match(/^save(?: (?:the |this )?project(?: (?:as |called |named )?(.+))?)?$/);
+    if (keep) { projectSave(keep[1]); return true; }
+    const open = t.match(/^(?:open|load) (?:the |my )?(?:last )?project(?: (.+))?$/);
+    if (open) { projectOpen(open[1]); return true; }
+    const code = t.match(/^(?:code|program|write (?:me )?(?:a |the )?(?:code|program) (?:for|of|to))\s+(.+)$/) ||
+      t.match(/^(?:create|make|build|write)(?: me)? ((?:a |an )?(?:.+ )?(?:app|website|web page|game|program|calculator))$/);
+    if (code && !/^(a |an )?game controller$/.test(code[1])) { codeMake(code[1]); return true; }
+    return false;
+  }
+
   /* In hologram mode speech never goes to chat: it is a command, an object to build, or ignored. */
   function holoCommand(text) {
     let t = text.trim().toLowerCase().replace(/[.!?,]+$/, "").replace(/\s+/g, " ");
@@ -5626,6 +5834,7 @@ m => m
   }
   function holoRun(text) {
     const t = text;
+    if (holoOn && studioCommand(t)) return true;
     if (/^(scan|copy)( (it|this|that|the object))?$|prototype( of)?( (it|this|that))?$/.test(t)) { holoScan(); return true; }
     if (/^(jarvis|hologram|holo)( mode| style| look)?$/.test(t)) { holoSetStyle("jarvis"); return true; }
     if (/^(real|realistic)( mode| colou?rs?| style| look)$/.test(t)) { holoSetStyle("real"); return true; }
