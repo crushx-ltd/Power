@@ -558,6 +558,13 @@ m => m
         class="glow-border-focus w-full px-3 py-2 rounded border border-[rgba(124, 58, 237,0.25)] bg-[#FFFFFF] text-sm outline-none resize-none text-[#111827]"></textarea>
     </div>
 
+    <div class="space-y-2 my-3">
+      <label class="font-data">Groq API key (backup for building)</label>
+      <input id="groqKey" type="password" autocomplete="off" class="w-full border rounded">
+      <label class="font-data">Gemini API key (backup for building)</label>
+      <input id="geminiKey" type="password" autocomplete="off" class="w-full border rounded">
+    </div>
+
     <button id="saveSettingsBtn" class="glow-btn w-full py-2.5 rounded-full text-sm font-display uppercase tracking-wide shadow-md shadow-fuchsia-500/20">
       Save
     </button>
@@ -5160,7 +5167,7 @@ m => m
     holoLoop();
     if (camSide !== "user") await camStart("user").catch(camError); // hands and eyes need the front camera
     if (!trackers) camSay("Loading hand tracking…");
-    try { await holoLoad(); if (holoOn) camSay("Ready (v33). Tap Talk, then say: add a car on the left"); }
+    try { await holoLoad(); if (holoOn) camSay("Ready (v35). Tap Talk, then say: add a car on the left"); }
     catch (e) { console.warn(e); camSay("Hand tracking didn't load. Voice and typed commands still work."); }
   }
 
@@ -5506,14 +5513,14 @@ m => m
     const saved = lsGet("uac_holoCache", {}) || {};
     const cacheKey = name.toLowerCase();
     if (Object.prototype.hasOwnProperty.call(saved, cacheKey)) { holoAdd({ name: name, parts: saved[cacheKey] }, at); camSay("Made " + name); return; }
-    if (!state.apiKey) { camSay("Add your OpenRouter key in Settings."); return; }
+    if (!hasAI()) { camSay("Add an AI key in Settings."); return; }
     camSay("Designing " + name + "…");
     const run = camRun;
     let obj = null, count = 0, problem = "";
     await useAllowedModels();
     const designers = Array.from(new Set(MODEL_POOLS.code.concat(MODEL_POOLS.vision[0])));
     if (state.model && state.model !== DEFAULT_MODEL) designers.unshift(state.model); // the model chosen in Settings goes first
-    for (const model of designers) {
+    for (const model of state.apiKey ? designers : []) {
       try {
         await holoStream(model, idea, (text) => {
           if (run !== camRun) return;
@@ -5533,6 +5540,7 @@ m => m
         return;
       }
     }
+    if (!obj && BACKUPS.some(backupKey)) { await think(name, null).catch((e) => camSay(e.message)); return; }
     camSay(problem || "No design came back. Try a simpler name.");
   }
 
@@ -5709,7 +5717,32 @@ m => m
       ctx.stroke();
     });
   }
-  async function askAI(pool, content, maxTokens) {
+  const BACKUPS = [
+    { id: "groqKey", name: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", model: "openai/gpt-oss-120b", cap: 4000 },
+    { id: "geminiKey", name: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", model: "gemini-3.1-flash-lite", cap: 6000 }
+  ];
+  const DEFAULT_KEYS = { geminiKey: "AQ.Ab8RN6KN8A2u9xrp4MEbT0xODKo5qKaU2UVApCoaYkXUbw1VqQ" };
+  const backupKey = (b) => lsGet("uac_" + b.id, "") || DEFAULT_KEYS[b.id] || "";
+  const hasAI = () => !!(state.apiKey || BACKUPS.some(backupKey));
+  BACKUPS.forEach((b) => { const i = el(b.id); i.value = backupKey(b); i.addEventListener("input", () => lsSet("uac_" + b.id, i.value.trim())); });
+  async function askAI(pool, content, maxTokens) { // OpenRouter first, then Groq, then Gemini (text only)
+    let problem = new Error("Add an AI key in Settings.");
+    if (state.apiKey) try { return await askOpenRouter(pool, content, maxTokens); } catch (e) { problem = e; }
+    if (typeof content !== "string") throw problem;
+    for (const b of BACKUPS.filter(backupKey)) {
+      camSay("Trying " + b.name + "…");
+      try {
+        const resp = await fetch(b.url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + backupKey(b) },
+          body: JSON.stringify({ model: b.model, max_tokens: Math.min(maxTokens, b.cap), messages: [{ role: "user", content: content }] }), signal: AbortSignal.timeout(60000) });
+        const data = await resp.json().catch(() => ({}));
+        const out = resp.ok && data.choices && data.choices[0] && data.choices[0].message.content;
+        if (out) return String(out);
+        problem = new Error(b.name + " failed (code " + resp.status + ")");
+      } catch (e) { problem = new Error(b.name + " could not be reached"); }
+    }
+    throw problem;
+  }
+  async function askOpenRouter(pool, content, maxTokens) {
     await useAllowedModels();
     const resp = await orFetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + state.apiKey },
@@ -6049,7 +6082,7 @@ m => m
   }
   function anything(t) {
     const m = t.match(/^(build|make|making|create|design|add|adding) (.+)$/);
-    if (!m || !state.apiKey || /^(it|this|that)\b|\b(code|program|app|website|note|txt|text|writing|left|right|top|bottom|bigger|smaller)\b/.test(m[2])) return false;
+    if (!m || !hasAI() || /^(it|this|that)\b|\b(code|program|app|website|note|txt|text|writing|left|right|top|bottom|bigger|smaller)\b/.test(m[2])) return false;
     const idea = m[2].replace(/^(me )?(a|an|the|some) /, ""), bare = HOLO_ALIAS[idea] || idea;
     if (HOLO_READY[bare] || /^(cube|box|sphere|ball|pyramid|cone|cylinder|ring|rectangle|square|circle|triangle)$/.test(bare)) return false;
     const o = /^add/.test(m[1]) ? holoSel : null;
@@ -6089,7 +6122,7 @@ m => m
     }
     if (anything(t)) return true;
     const s = t.match(/^(suggest|what).*?\b(for|to build|to make) (a |an |my )?(.+)$/);
-    if (s && state.apiKey) {
+    if (s && hasAI()) {
       camSay("Thinking of parts…");
       askAI("code", "List the parts and first steps to build: " + s[4] + ". Short plain lines.", 700).then((x) => showPanel("Parts for " + s[4], x)).catch((e) => camSay(e.message));
       return true;
