@@ -422,7 +422,7 @@ m => m
     <div style="display:flex;align-items:center;gap:10px"><span id="camStatus" style="flex:1"></span><button id="camClose" style="padding:8px 16px">✕ Close</button></div>
     <details id="holoHelp" style="margin-bottom:auto"><summary>✋ Gestures</summary>
       🤏 Pinch object: move<br>🤏 Pinch empty space and drag: rotate<br>🤏🤏 Both hands: resize and twist<br>
-      ✌️ Hold: new shape<br>🖐 Hold: open &nbsp; ✊ Hold: close<br>👍 Hold: spin on/off<br>👎 Hold: delete<br>👀 Look at an object: select<br>
+      ✌️ Hold: new shape<br>☝️ Hold: place object there<br>🖐 Hold: open &nbsp; ✊ Hold: close<br>👍 Hold: spin on/off<br>👎 Hold: delete<br>👀 Look at an object: select<br>
       🎤 Say "create a rocket"
     </details>
     <div>
@@ -4710,7 +4710,7 @@ m => m
   const VISION_CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
   const MODEL_CDN = "https://storage.googleapis.com/mediapipe-models/";
   const holoCanvas = el("holoCanvas"), hctx = holoCanvas.getContext("2d");
-  let holoOn = false, holoRaf = 0, trackers = null, trackersLoading = null, holoFrame = 0, holoVideoTime = -1;
+  let holoOn = false, holoRaf = 0, trackers = null, trackersLoading = null, holoFrame = 0, holoVideoTime = -1, holoLast = 0;
   let holoObjs = [], holoSel = null, hands = [], body = null, gaze = null, gazeHit = null, gazeSince = 0;
   let grab = null, two = null, hold = { key: "", since: 0, done: false }, shapeTurn = 0;
 
@@ -4768,10 +4768,10 @@ m => m
     c = Math.cos(rz); s = Math.sin(rz); t = x * c - y * s; y = x * s + y * c; x = t;
     return [x, y, z];
   }
-  function holoAdd(spec, at) {
+  function holoParts(list) {
     const num = (n, d, lo, hi) => Math.max(lo, Math.min(hi, Number.isFinite(+n) ? +n : d));
     const vec = (a, d, lo, hi) => [0, 1, 2].map((i) => num(a && a[i], d, lo, hi));
-    const parts = (Array.isArray(spec.parts) ? spec.parts : []).slice(0, 40).map((p) => ({
+    const parts = list.slice(0, 40).map((p) => ({
       label: String(p.label || p.shape || "part").slice(0, 24),
       mesh: holoMesh(p.shape), size: vec(p.size, 1, 0.03, 4), pos: vec(p.pos, 0, -3, 3),
       rot: vec(p.rot, 0, -360, 360).map((d) => d * Math.PI / 180),
@@ -4783,6 +4783,10 @@ m => m
     parts.forEach((p) => [0, 1, 2].forEach((i) => { lo[i] = Math.min(lo[i], p.pos[i] - p.size[i] / 2); hi[i] = Math.max(hi[i], p.pos[i] + p.size[i] / 2); }));
     const span = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1;
     parts.forEach((p) => { p.pos = p.pos.map((n, i) => (n - (lo[i] + hi[i]) / 2) / span); p.size = p.size.map((n) => n / span); });
+    return parts;
+  }
+  function holoAdd(spec, at) {
+    const parts = holoParts(Array.isArray(spec.parts) ? spec.parts : []);
     const k = holoObjs.length;
     const o = { name: String(spec.name || "object").slice(0, 30), parts: parts, x: at ? at.x : holoCanvas.clientWidth * (0.5 + [0, -0.22, 0.22][k % 3]),
       y: at ? at.y : holoCanvas.clientHeight * 0.4, s: Math.min(holoCanvas.clientWidth, holoCanvas.clientHeight) * 0.34,
@@ -4838,7 +4842,8 @@ m => m
     grab = two = null;
   }
   function holoTrack(now) {
-    if (!trackers || !camVideo.videoWidth || camVideo.currentTime === holoVideoTime) return;
+    if (!trackers || !camVideo.videoWidth || camVideo.currentTime === holoVideoTime || now - holoLast < 40) return;
+    holoLast = now;
     holoVideoTime = camVideo.currentTime;
     holoFrame++;
     const r = trackers.hand.recognizeForVideo(camVideo, now);
@@ -4849,7 +4854,7 @@ m => m
         pinch: dist(thumb, index) / (dist(pts[0], pts[9]) || 1) < (was ? 0.55 : 0.35),
         gesture: (r.gestures && r.gestures[i] && r.gestures[i][0] && r.gestures[i][0].categoryName) || "None" };
     });
-    if (trackers.face && holoFrame % 3 === 0) {
+    if (trackers.face && holoFrame % 5 === 0) {
       const f = trackers.face.detectForVideo(camVideo, now);
       const lm = f.faceLandmarks && f.faceLandmarks[0];
       if (lm && camSide === "user") {
@@ -4863,7 +4868,7 @@ m => m
         gaze = gaze ? { x: gaze.x * 0.7 + tx * 0.3, y: gaze.y * 0.7 + ty * 0.3 } : { x: tx, y: ty };
       } else gaze = null;
     }
-    if (trackers.pose && holoFrame % 3 === 1) {
+    if (trackers.pose && holoFrame % 10 === 1) {
       const p = trackers.pose.detectForVideo(camVideo, now);
       const lm = p.landmarks && p.landmarks[0];
       body = lm ? lm.map((q) => Object.assign(toScreen(q), { seen: q.visibility == null || q.visibility > 0.5 })) : null;
@@ -4896,13 +4901,16 @@ m => m
     } else { grab = null; two = null; }
 
     // held hand signs: Victory = new shape, Open palm = open, Fist = close, Thumb down = delete, Thumb up = spin
-    const h = !pinching.length && hands.find((x) => ["Victory", "Open_Palm", "Closed_Fist", "Thumb_Down", "Thumb_Up"].includes(x.gesture));
+    const h = !pinching.length && hands.find((x) => ["Victory", "Open_Palm", "Closed_Fist", "Thumb_Down", "Thumb_Up", "Pointing_Up"].includes(x.gesture));
     const key = h ? h.gesture : "";
     if (key !== hold.key) hold = { key: key, since: now, done: false };
     else if (h && !hold.done && now - hold.since > 800) {
       hold.done = true;
       const at = h.pts[9], o = objectAt(at) || holoSel;
       if (key === "Victory") { holoShape(["box", "sphere", "pyramid", "cylinder", "torus", "cone"][shapeTurn++ % 6], { x: at.x, y: Math.max(90, at.y - 110) }); camSay("New shape"); }
+      else if (key === "Pointing_Up") {
+        if (holoSel) { holoSel.x = h.pts[8].x; holoSel.y = Math.max(90, h.pts[8].y - holoSel.s * 0.5); camSay("Placed " + holoSel.name); }
+      }
       else if (o) {
         holoSel = o;
         if (key === "Open_Palm") { o.openTo = 1; camSay("Opened " + o.name); }
@@ -4938,7 +4946,7 @@ m => m
   }
   function holoLoop() {
     if (!holoOn) return;
-    const now = performance.now(), W = holoCanvas.clientWidth, H = holoCanvas.clientHeight, r = Math.min(2, window.devicePixelRatio || 1);
+    const now = performance.now(), W = holoCanvas.clientWidth, H = holoCanvas.clientHeight, r = Math.min(1.5, window.devicePixelRatio || 1);
     if (holoCanvas.width !== Math.round(W * r) || holoCanvas.height !== Math.round(H * r)) { holoCanvas.width = Math.round(W * r); holoCanvas.height = Math.round(H * r); }
     hctx.setTransform(r, 0, 0, r, 0, 0);
     hctx.clearRect(0, 0, W, H);
@@ -4957,51 +4965,130 @@ m => m
     if (!on) { hctx.clearRect(0, 0, holoCanvas.width, holoCanvas.height); return; }
     camSetLive(false);
     el("camText").textContent = "";
-    el("holoHelp").open = !holoObjs.length;
+    el("holoHelp").open = false; // tap "Gestures" to see the list
     holoLoop();
     if (camSide !== "user") await camStart("user").catch(camError); // hands and eyes need the front camera
     if (!trackers) camSay("Loading hand tracking…");
-    try { await holoLoad(); if (holoOn) camSay("Hologram ready. Show your hand."); }
+    try { await holoLoad(); if (holoOn) camSay("Ready. Show your hand, or say: create a car"); }
     catch (e) { console.warn(e); camSay("Hand tracking didn't load. Voice and typed commands still work."); }
   }
 
-  /* ----- design anything with AI ----- */
-  async function holoDesign(idea) {
-    const simple = idea.match(/^(?:a |an )?(cube|box|sphere|ball|pyramid|cone|cylinder|torus|ring)$/i);
-    if (simple) { const w = simple[1].toLowerCase(); holoShape({ cube: "box", ball: "sphere", ring: "torus" }[w] || w); camSay("Made a " + w); return; }
-    if (!state.apiKey) { camSay("Add your OpenRouter key in Settings."); return; }
-    camSay("Designing " + idea + "…");
-    const run = camRun;
+  /* ----- ready-made models: appear instantly, no internet or AI needed ----- */
+  const P = (label, shape, size, pos, color, rot) => ({ label: label, shape: shape, size: size, pos: pos, color: color, rot: rot });
+  const each = (list, fn) => list.map(fn);
+  const HOLO_READY = {
+    car: () => [P("body", "box", [2, .5, 1], [0, 0, 0], "#38bdf8"), P("cabin", "box", [1, .45, .9], [-.1, .47, 0], "#a78bfa")].concat(
+      each([[-.65, -.55], [-.65, .55], [.65, -.55], [.65, .55]], (w) => P("wheel", "cylinder", [.5, .2, .5], [w[0], -.3, w[1]], "#fde047", [90, 0, 0]))),
+    house: () => [P("walls", "box", [1.6, 1, 1.2], [0, 0, 0], "#38bdf8"), P("roof", "pyramid", [1.7, .7, 1.4], [0, .85, 0], "#f472b6", [0, 45, 0]),
+      P("door", "box", [.35, .6, .05], [0, -.2, .62], "#fde047"), P("window", "box", [.3, .3, .05], [.5, .05, .62], "#ffffff"), P("window", "box", [.3, .3, .05], [-.5, .05, .62], "#ffffff")],
+    rocket: () => [P("body", "cylinder", [.7, 1.6, .7], [0, 0, 0], "#e2e8f0"), P("nose", "cone", [.7, .6, .7], [0, 1.1, 0], "#f472b6"),
+      P("window", "sphere", [.28, .28, .1], [0, .3, .36], "#38bdf8"), P("flame", "cone", [.45, .7, .45], [0, -1.15, 0], "#fb923c", [180, 0, 0])].concat(
+      each([[-.45, 0], [.45, 0], [0, -.45], [0, .45]], (w) => P("fin", "box", [w[0] ? .3 : .06, .5, w[1] ? .3 : .06], [w[0], -.65, w[1]], "#f472b6"))),
+    tree: () => [P("trunk", "cylinder", [.3, .9, .3], [0, -.7, 0], "#fb923c")].concat(each([[1.4, -.05], [1.1, .4], [.8, .85]], (c) => P("leaves", "cone", [c[0], .7, c[0]], [0, c[1], 0], "#4ade80"))),
+    robot: () => [P("head", "box", [.6, .5, .5], [0, .85, 0], "#a78bfa"), P("body", "box", [.9, .9, .5], [0, .1, 0], "#38bdf8"), P("core", "sphere", [.25, .25, .1], [0, .15, .28], "#fde047")].concat(
+      each([-1, 1], (k) => P("arm", "cylinder", [.2, .8, .2], [k * .6, .1, 0], "#67e8f9")), each([-1, 1], (k) => P("leg", "cylinder", [.25, .7, .25], [k * .25, -.7, 0], "#67e8f9")),
+      each([-1, 1], (k) => P("eye", "sphere", [.1, .1, .1], [k * .14, .9, .27], "#ffffff"))),
+    table: () => [P("top", "box", [1.8, .12, 1], [0, .5, 0], "#fb923c")].concat(each([[-.8, -.4], [-.8, .4], [.8, -.4], [.8, .4]], (w) => P("leg", "box", [.1, 1, .1], [w[0], -.05, w[1]], "#fde047"))),
+    chair: () => [P("seat", "box", [.9, .1, .9], [0, 0, 0], "#38bdf8"), P("back", "box", [.9, .9, .1], [0, .5, -.4], "#a78bfa")].concat(
+      each([[-.4, -.4], [-.4, .4], [.4, -.4], [.4, .4]], (w) => P("leg", "box", [.09, .8, .09], [w[0], -.45, w[1]], "#67e8f9"))),
+    snowman: () => [P("base", "sphere", [1, 1, 1], [0, -.6, 0], "#e2e8f0"), P("middle", "sphere", [.75, .75, .75], [0, .15, 0], "#e2e8f0"), P("head", "sphere", [.5, .5, .5], [0, .7, 0], "#ffffff"),
+      P("nose", "cone", [.1, .35, .1], [0, .7, .38], "#fb923c", [90, 0, 0]), P("hat", "cylinder", [.4, .3, .4], [0, 1.05, 0], "#f472b6")]
+  };
+  const HOLO_COLORS = { red: "#f87171", blue: "#38bdf8", green: "#4ade80", yellow: "#fde047", pink: "#f472b6", purple: "#a78bfa", orange: "#fb923c", white: "#ffffff" };
+
+  /* ----- placing ----- */
+  const SPOTS = { left: [.24, .4], right: [.76, .4], top: [.5, .2], up: [.5, .2], bottom: [.5, .62], down: [.5, .62], center: [.5, .4], middle: [.5, .4] };
+  function holoSpot(word) {
+    if (word === "here" && hands[0]) return { x: hands[0].pts[8].x, y: hands[0].pts[8].y };
+    const p = SPOTS[word] || SPOTS.center;
+    return { x: holoCanvas.clientWidth * p[0], y: holoCanvas.clientHeight * p[1] };
+  }
+
+  /* ----- design anything with AI: parts appear one by one as the model writes them ----- */
+  function holoReadParts(text) { // each part is a flat {...}; unfinished or broken ones are skipped
+    return (text.match(/\{[^{}]*\}/g) || []).map((chunk) => {
+      try { const p = JSON.parse(chunk.replace(/,\s*([\]}])/g, "$1")); return p && p.shape ? p : null; } catch (e) { return null; }
+    }).filter(Boolean);
+  }
+  async function holoStream(model, idea, onText, ctl) {
+    let alarm = setTimeout(() => ctl.abort(), 9000); // silent model: try the next one
+    const body = { model: model, provider: { sort: "latency" }, reasoning: { effort: "low" }, max_tokens: 3500, stream: true, messages: [
+      { role: "system", content: 'Build a 3D model of the request from simple solids. Output ONLY one JSON object per line, one line per part, no other text:\n{"label":"wheel","shape":"cylinder","size":[0.5,0.2,0.5],"pos":[0.6,-0.3,0.5],"rot":[90,0,0],"color":"#fde047"}\nshape: box, sphere, cylinder, cone, pyramid or torus. y is up. size = full width,height,depth. pos = part centre. rot in degrees. cylinder, cone, torus axes point along y. 8 to 20 parts, biggest first, touching each other, bright colors.' },
+      { role: "user", content: idea }
+    ] };
     try {
       const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: "Bearer " + state.apiKey },
-        signal: AbortSignal.timeout ? AbortSignal.timeout(60000) : undefined,
-        body: JSON.stringify({ models: MODEL_POOLS.code, provider: { sort: "latency" }, reasoning: { effort: "low" }, max_tokens: 4000, messages: [
-          { role: "system", content: 'You design 3D models from simple solids. Reply with JSON only, no markdown: {"name":"car","parts":[{"label":"wheel","shape":"torus","size":[x,y,z],"pos":[x,y,z],"rot":[x,y,z],"color":"#rrggbb"}]}. ' +
-            "shape is box, sphere, cylinder, cone, pyramid or torus. y is up. size is the full width, height, depth. pos is the part's centre. rot is in degrees. Cylinder, cone and torus axes point along y. Use 6 to 30 parts, correct proportions, bright colors, and make parts touch." },
-          { role: "user", content: idea }
-        ] })
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) throw new Error((data.error && data.error.message) || "Request failed (" + resp.status + ")");
-      const text = String((data.choices && data.choices[0] && data.choices[0].message.content) || "");
-      let spec;
-      try { spec = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)); }
-      catch (e) { throw new Error("The design was unreadable. Try again."); }
-      if (run !== camRun) return;
-      holoAdd(spec);
-      camSay("Made " + holoSel.name);
-    } catch (e) {
-      if (run === camRun) camSay(e.name === "TimeoutError" ? "Design took too long. Try again." : e.message);
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + state.apiKey }, body: JSON.stringify(body), signal: ctl.signal });
+      if (!resp.ok || !resp.body) {
+        const data = await resp.json().catch(() => ({}));
+        throw new Error((data.error && data.error.message) || "Request failed (" + resp.status + ")");
+      }
+      const reader = resp.body.getReader(), decoder = new TextDecoder();
+      let buffer = "", text = "";
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop();
+        lines.forEach((line) => {
+          if (line.indexOf("data:") !== 0) return;
+          let j; try { j = JSON.parse(line.slice(5)); } catch (e) { return; }
+          const d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
+          if (!d) return;
+          clearTimeout(alarm);
+          alarm = setTimeout(() => ctl.abort(), 12000);
+          text += d;
+          onText(text);
+        });
+      }
+    } finally { clearTimeout(alarm); }
+  }
+  async function holoDesign(idea, at) {
+    let name = idea.replace(/^(a|an|the|one|some)\s+/i, "").trim();
+    const color = (name.match(new RegExp("^(" + Object.keys(HOLO_COLORS).join("|") + ")\\s+", "i")) || [])[1];
+    const bare = (color ? name.slice(color.length).trim() : name).toLowerCase();
+    const solid = { cube: "box", box: "box", sphere: "sphere", ball: "sphere", pyramid: "pyramid", cone: "cone", cylinder: "cylinder", torus: "torus", ring: "torus" }[bare];
+    if (solid || HOLO_READY[bare]) {
+      const parts = solid ? [{ shape: solid, label: bare }] : HOLO_READY[bare]();
+      if (color) parts[0].color = HOLO_COLORS[color.toLowerCase()];
+      holoAdd({ name: name, parts: parts }, at);
+      camSay("Made " + name);
+      return;
     }
+    if (!state.apiKey) { camSay("Add your OpenRouter key in Settings."); return; }
+    camSay("Designing " + name + "…");
+    const run = camRun;
+    let obj = null, count = 0, problem = "";
+    for (const model of MODEL_POOLS.fast) {
+      try {
+        await holoStream(model, idea, (text) => {
+          if (run !== camRun) return;
+          const list = holoReadParts(text);
+          if (list.length <= count) return;
+          count = list.length;
+          if (!obj) obj = holoAdd({ name: name, parts: list }, at);
+          else obj.parts = holoParts(list);
+          camSay("Building " + name + "… " + count + " parts");
+        }, new AbortController());
+      } catch (e) { problem = e.name === "AbortError" ? "The free models are busy. Try again." : e.message; }
+      if (run !== camRun) return;
+      if (obj) { camSay("Made " + name); return; }
+    }
+    camSay(problem || "No design came back. Try a simpler name.");
   }
 
   /* Voice and typed commands. Returns false for ordinary questions, so Power answers those. */
   function holoCommand(text) {
     const t = text.trim().toLowerCase().replace(/[.!?]+$/, "").replace(/^(hey |ok )?power[, ]+/, "").replace(/^(please |can you |could you )+/, "");
-    const make = t.match(/^(?:create|make|build|design|generate|imagine)(?: me)?\s+(?!it\b|this\b|that\b)(.+)$/);
-    if (make && !/^(it )?(bigger|smaller)$/.test(make[1])) { holoSet(true); holoDesign(make[1]); return true; }
+    const WHERE = "(?:\\s+(?:(?:on|to|at|in)\\s+(?:the\\s+)?)?(left|right|top|bottom|center|middle|up|down|here)(?:\\s+side)?)";
+    const move = t.match(new RegExp("^(?:place|put|move|keep)(?: it| this| that)?" + WHERE + "$"));
+    if (move && holoOn && holoSel) { Object.assign(holoSel, holoSpot(move[1])); camSay("Placed " + holoSel.name); return true; }
+    const make = t.match(new RegExp("^(create|make|build|design|generate|imagine|place|put|add)(?: me)?\\s+(?!it\\b|this\\b|that\\b)(.+?)" + WHERE + "?$"));
+    if (make && (holoOn || !/^(place|put|add)$/.test(make[1]))) {
+      const at = make[3] ? holoSpot(make[3]) : null;
+      holoSet(true); holoDesign(make[2], at); return true;
+    }
     if (!holoOn) return false;
     const o = holoSel, is = (re) => re.test(t);
     if (is(/^(delete|remove|clear) (all|everything)$/)) { holoObjs = []; holoSel = null; grab = two = null; camSay("Cleared"); return true; }
