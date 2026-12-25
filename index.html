@@ -5160,7 +5160,7 @@ m => m
     holoLoop();
     if (camSide !== "user") await camStart("user").catch(camError); // hands and eyes need the front camera
     if (!trackers) camSay("Loading hand tracking…");
-    try { await holoLoad(); if (holoOn) camSay("Ready (v30). Tap Talk, then say: add a car on the left"); }
+    try { await holoLoad(); if (holoOn) camSay("Ready (v33). Tap Talk, then say: add a car on the left"); }
     catch (e) { console.warn(e); camSay("Hand tracking didn't load. Voice and typed commands still work."); }
   }
 
@@ -5432,9 +5432,9 @@ m => m
   }
   async function holoStream(model, idea, onText, ctl, image) {
     let alarm = setTimeout(() => ctl.abort(), 45000); // silent model: try the next one
-    const body = { model: model, provider: { sort: "latency" }, reasoning: { effort: "low" }, max_tokens: 4000, stream: true, messages: [
+    const body = { model: model, provider: { sort: "latency" }, reasoning: { effort: "low" }, max_tokens: 8000, stream: true, messages: [
       { role: "system", content: 'You are an expert product 3D modeller. Build a REALISTIC model of the real object, with its true anatomy and proportions: every visible component (for earbuds: charging case, lid, both buds, stems, ear tips, speaker mesh, microphones, light, port), never a few flat symbols. ' +
-        'Output ONLY one JSON object per line, one line per part, 10 to 28 parts, biggest first, no other text:\n{"label":"stem","shape":"tube","path":[[0.4,0.5,0],[0.42,0.2,0.03],[0.4,0,0]],"radius":0.07,"color":"#f1f5f9"}\n{"label":"case","shape":"roundbox","size":[1.5,0.75,0.8],"pos":[0,-0.5,0],"rot":[0,0,0],"color":"#f1f5f9"}\n' +
+        'Output ONLY one JSON object per line, one line per part, 10 to 28 parts (up to 60 for complex builds), biggest first, no other text:\n{"label":"stem","shape":"tube","path":[[0.4,0.5,0],[0.42,0.2,0.03],[0.4,0,0]],"radius":0.07,"color":"#f1f5f9"}\n{"label":"case","shape":"roundbox","size":[1.5,0.75,0.8],"pos":[0,-0.5,0],"rot":[0,0,0],"color":"#f1f5f9"}\n' +
         'shapes: roundbox (rounded corners), box, sphere (ellipsoid), capsule, cylinder, cone, torus, pyramid, tube (path points + radius, for wires, handles, stems, frames), lathe ("profile":[[radius,y],...] spun around y, plus pos, for bottles, cups, nozzles, tips, wheels). ' +
         'y is up, +z faces the viewer. size = full width,height,depth. pos = part centre. rot in degrees. cylinder, cone, torus, capsule axes point along y. Keep coordinates between -2 and 2. Parts must touch or fit together. Use true real-world colours exactly as the object looks (black rubber tyres, brown wood, silver metal), never neon or rainbow colours, and add "material": "metal", "gloss", "matte" or "glow" to each line. For anything electronic also include the inside: circuit board, chip, battery, motor, speaker, wiring, with those words in the labels.' },
       { role: "user", content: image ? [{ type: "text", text: idea }, { type: "image_url", image_url: { url: image } }] : idea }
@@ -5472,7 +5472,12 @@ m => m
     if (/ZDR|data policy|guardrail/i.test(e.message)) return "Your OpenRouter privacy setting (ZDR) blocks these models. Change it at openrouter.ai/settings/privacy";
     return plainError(e.message);
   }
-  async function holoDesign(idea, at) {
+  let lastDesign = null;
+  function holoDesign(idea, at) { return (lastDesign = designNow(idea, at)); }
+  async function runSteps(steps) { // one after another, waiting for each design
+    for (const step of steps) { lastDesign = null; holoCommand(step.replace(/^i /, "")); await lastDesign; }
+  }
+  async function designNow(idea, at) {
     const strip = (t) => t.replace(/^((a|an|the|one|some|my|3d|3-d|real|realistic|pair of)\s+|(prototype|model|hologram|design)\s+(of\s+)?)+/i, "").trim();
     let name = strip(idea).replace(/\s+(prototype|model|hologram)$/i, "");
     const color = (name.match(new RegExp("^(" + Object.keys(HOLO_COLORS).join("|") + ")\\s+", "i")) || [])[1];
@@ -5964,6 +5969,9 @@ m => m
   function holoCommand(text) {
     let t = text.trim().toLowerCase().replace(/[.!?,]+$/, "").replace(/\s+/g, " ");
     t = t.replace(/^((hey|hi|ok|okay|now|so|also|and|please|power|jarvis(?! (mode|style|look)))[, ]+)+/, "").replace(/\s+(please|for me|jarvis|power)$/, "");
+    const steps = t.split(/(?:,? and then |,? then |; |,? and (?=(?:add|put|make|create|build|open|close|spin|delete)\b))/).filter(Boolean);
+    if (holoOn && steps.length > 1) { runSteps(steps).catch((e) => camSay(e.message)); return true; }
+    if (holoOn && /solar ?system/.test(t)) return buildCommand(t);
     const hindi = t.match(/^(.+?)\s+(banao|bana do|banado|dikhao|बनाओ|बना दो|दिखाओ)$/);
     if (hindi) t = "create " + hindi[1].replace(/^(ek|एक|mujhe|मुझे)\s+/, "");
     t = t.replace(/^((can|could|will|would) (you|u) |i want (to see |you to )?|i need |i would like |let me see |let's |go ahead and |just )+/, "")
@@ -5991,7 +5999,65 @@ m => m
     return parts;
   }
   function addParts(o, extra) { o.src = o.src.concat(extra); o.parts = holoParts(o.src); }
+  let growing = Promise.resolve();
+  function grow(o, list) { // add parts one at a time and say each name
+    return (growing = growing.then(async () => {
+      for (let i = 0; i < list.length; i++) {
+        if (!holoObjs.includes(o)) return;
+        const many = /dust|asteroid/.test(list[i].label), batch = many ? list.slice(i, i + 5) : [list[i]];
+        i += batch.length - 1;
+        addParts(o, batch); camSay("Adding " + batch[0].label);
+        await new Promise((r) => setTimeout(r, many ? 200 : 700));
+      }
+      camSay(o.name + " updated");
+    }).catch((e) => camSay(e.message)));
+  }
+  function solar(t) {
+    let o = holoObjs.find((x) => x.name === "solar system");
+    const list = [];
+    if (!o) {
+      o = holoAdd({ name: "solar system", parts: [{ label: "Sun", shape: "sphere", size: [0.7, 0.7, 0.7], color: "#fbbf24", material: "glow" }] });
+      o.rx = -0.6; o.s *= 1.3;
+      [["Mercury", .55, .1, "#9ca3af"], ["Venus", .8, .16, "#e8c07d"], ["Earth", 1.05, .17, "#3b82f6"], ["Mars", 1.3, .13, "#c2410c"], ["Jupiter", 1.85, .4, "#d6a77a"], ["Saturn", 2.2, .32, "#e3c78a"], ["Uranus", 2.5, .22, "#7dd3fc"], ["Neptune", 2.8, .22, "#4f6bed"]].forEach((p, i) => {
+        const a = i * 2.4, pos = [Math.cos(a) * p[1], 0, Math.sin(a) * p[1]];
+        list.push({ label: p[0], shape: "sphere", size: [p[2], p[2], p[2]], pos: pos, color: p[3] });
+        if (p[0] === "Saturn") list.push({ label: "Saturn ring", shape: "torus", size: [.65, .2, .65], pos: pos, color: "#cbb68a" });
+      });
+    }
+    holoSel = o;
+    const scatter = (label, n, r0, r1, height, size, color) => {
+      if (o.src.concat(list).some((p) => p.label === label)) return;
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * 2 * Math.PI, r = r0 + Math.random() * (r1 - r0);
+        list.push({ label: label, shape: "box", size: [size, size, size], pos: [Math.cos(a) * r, (Math.random() - .5) * height, Math.sin(a) * r], rot: [a * 60, r * 90, 0], color: color });
+      }
+    };
+    if (/ast[a-z]*ro/.test(t)) scatter("asteroid", 30, 1.45, 1.65, .12, .07, "#8b7355");
+    if (/dust|dusk|cosmic/.test(t)) scatter("cosmic dust", 40, .5, 2.9, 1.2, .025, "#c4b5fd");
+    return grow(o, list);
+  }
+  async function think(idea, o) { // AI plans any project or addition, then she builds it piece by piece
+    camSay("Thinking about " + idea + "…");
+    const have = o ? " This already exists: " + JSON.stringify(o.src.slice(0, 60).map((p) => ({ label: p.label, size: p.size, pos: p.pos }))) + ". Output ONLY the NEW parts, placed to fit it." : "";
+    const text = await askAI("code", "You build 3D models. " + (o ? "Add to the project: " : "Build: ") + idea + "." + have +
+      ' Output one JSON object per line, no other text, in build order, at most 40 lines: {"label":"name","shape":"box","size":[w,h,d],"pos":[x,y,z],"rot":[0,0,0],"color":"#888888"}. Shapes: box, roundbox, sphere, cylinder, cone, torus, pyramid, capsule. y is up, coordinates between -2 and 2.', 6000);
+    const list = holoReadParts(text);
+    if (!list.length) throw new Error("No parts came back. Try again.");
+    if (!o) o = holoAdd({ name: idea, parts: [list.shift()] });
+    holoSel = o;
+    await grow(o, list);
+  }
+  function anything(t) {
+    const m = t.match(/^(build|make|making|create|design|add|adding) (.+)$/);
+    if (!m || !state.apiKey || /^(it|this|that)\b|\b(code|program|app|website|note|txt|text|writing|left|right|top|bottom|bigger|smaller)\b/.test(m[2])) return false;
+    const idea = m[2].replace(/^(me )?(a|an|the|some) /, ""), bare = HOLO_ALIAS[idea] || idea;
+    if (HOLO_READY[bare] || /^(cube|box|sphere|ball|pyramid|cone|cylinder|ring|rectangle|square|circle|triangle)$/.test(bare)) return false;
+    const o = /^add/.test(m[1]) ? holoSel : null;
+    lastDesign = think(idea, o).catch((e) => camSay(holoProblem(e)));
+    return true;
+  }
   function buildCommand(t) {
+    if (/solar ?system/.test(t) || (holoSel && holoSel.name === "solar system" && /\b(add|adding)\b.*(ast[a-z]*ro|dust|dusk)/.test(t))) { lastDesign = solar(t); return true; }
     const find = (re) => holoObjs.slice().reverse().find((o) => re.test(o.name));
     const open = t.match(/^(open|close) (the |my )?(.+)$/);
     if (open) {
@@ -6021,6 +6087,7 @@ m => m
       showPanel("Mini PC parts", "Raspberry Pi 4 or 5\nOfficial USB-C power supply\nmicroSD card, 32 GB or more\nCase with fan or heatsink\nScreen + HDMI cable (Pi 4/5 need micro-HDMI)\nKeyboard and mouse\nBluetooth dongle only for older boards");
       camSay("Made a mini PC. Say open it to see each part."); return true;
     }
+    if (anything(t)) return true;
     const s = t.match(/^(suggest|what).*?\b(for|to build|to make) (a |an |my )?(.+)$/);
     if (s && state.apiKey) {
       camSay("Thinking of parts…");
