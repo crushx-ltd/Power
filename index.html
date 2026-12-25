@@ -4733,25 +4733,50 @@ m => m
   }
 
   /* ----- shapes and drawing ----- */
-  function holoMesh(shape) {
+  function holoMesh(shape, p) {
     const v = [], f = [];
-    const rings = (list, n) => { // stacked circles joined into faces
-      list.forEach((r) => { for (let i = 0; i < n; i++) { const a = i / n * 2 * Math.PI; v.push([Math.cos(a) * r[0], r[1], Math.sin(a) * r[0]]); } });
-      for (let k = 0; k < list.length - 1; k++) for (let i = 0; i < n; i++) {
+    const grid = (rows, n, point) => { // a surface made of rows of n points
+      for (let k = 0; k <= rows; k++) for (let i = 0; i < n; i++) v.push(point(k / rows, i / n * 2 * Math.PI, k, i));
+      for (let k = 0; k < rows; k++) for (let i = 0; i < n; i++) {
         const a = k * n + i, b = k * n + (i + 1) % n;
         f.push([a, b, b + n, a + n]);
       }
     };
-    if (shape === "sphere") rings(Array.from({ length: 9 }, (_, i) => [0.5 * Math.sin(i / 8 * Math.PI), -0.5 * Math.cos(i / 8 * Math.PI)]), 14);
-    else if (shape === "cylinder") rings([[0, -0.5], [0.5, -0.5], [0.5, 0.5], [0, 0.5]], 16);
-    else if (shape === "cone") rings([[0, -0.5], [0.5, -0.5], [0, 0.5]], 16);
+    const rings = (list, n) => grid(list.length - 1, n, (t, a, k) => [Math.cos(a) * list[k][0], list[k][1], Math.sin(a) * list[k][0]]);
+    const round = (rows, n, e1, e2) => { // sphere (1,1), rounded box (.3,.3), capsule or pebble in between
+      const pw = (x, e) => Math.sign(x) * Math.pow(Math.abs(x), e);
+      grid(rows, n, (t, a) => { const lat = (t - 0.5) * Math.PI, c = pw(Math.cos(lat), e1); return [0.5 * c * pw(Math.cos(a), e2), 0.5 * pw(Math.sin(lat), e1), 0.5 * c * pw(Math.sin(a), e2)]; });
+    };
+    const nums = (a) => (Array.isArray(a) ? a.filter((q) => Array.isArray(q) && q.every(Number.isFinite)) : []);
+    if (shape === "sphere") round(12, 20, 1, 1);
+    else if (shape === "roundbox") round(12, 28, 0.25, 0.25);
+    else if (shape === "capsule") round(14, 18, 0.55, 1);
+    else if (shape === "cylinder") rings([[0, -0.5], [0.47, -0.5], [0.5, -0.47], [0.5, 0.47], [0.47, 0.5], [0, 0.5]], 24);
+    else if (shape === "cone") rings([[0, -0.5], [0.5, -0.5], [0, 0.5]], 24);
     else if (shape === "pyramid") rings([[0, -0.5], [0.7, -0.5], [0, 0.5]], 4);
-    else if (shape === "torus") {
-      for (let i = 0; i < 18; i++) for (let j = 0; j < 8; j++) {
-        const a = i / 18 * 2 * Math.PI, b = j / 8 * 2 * Math.PI, r = 0.38 + 0.12 * Math.cos(b);
+    else if (shape === "lathe" && nums(p.profile).length > 1) rings(nums(p.profile).slice(0, 24).map((q) => [q[0], q[1]]), 24); // outline spun around y
+    else if (shape === "tube" && nums(p.path).length > 1) { // wire or curved stem through the given points
+      const raw = nums(p.path).slice(0, 12), pts = [];
+      for (let i = 0; i < raw.length - 1; i++) for (let k = 0; k < 6; k++) pts.push([0, 1, 2].map((j) => {
+        const a = raw[Math.max(0, i - 1)][j], b = raw[i][j], c = raw[i + 1][j], d = raw[Math.min(raw.length - 1, i + 2)][j], t = k / 6;
+        return 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+      }));
+      pts.push(raw[raw.length - 1]);
+      const r = Math.max(0.01, Math.min(0.5, +p.radius || 0.05));
+      const unit = (a) => { const n = Math.hypot(a[0], a[1], a[2]) || 1; return a.map((x) => x / n); };
+      const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+      grid(pts.length - 1, 10, (t, ang, k) => {
+        const next = pts[Math.min(pts.length - 1, k + 1)], prev = pts[Math.max(0, k - 1)];
+        const d = unit([next[0] - prev[0], next[1] - prev[1], next[2] - prev[2]]);
+        const a = unit(cross(d, Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), b = cross(d, a);
+        return pts[k].map((x, j) => x + r * (a[j] * Math.cos(ang) + b[j] * Math.sin(ang)));
+      });
+    } else if (shape === "torus") {
+      for (let i = 0; i < 28; i++) for (let j = 0; j < 10; j++) {
+        const a = i / 28 * 2 * Math.PI, b = j / 10 * 2 * Math.PI, r = 0.38 + 0.12 * Math.cos(b);
         v.push([r * Math.cos(a), 0.12 * Math.sin(b), r * Math.sin(a)]);
-        const n = (i + 1) % 18, m = (j + 1) % 8;
-        f.push([i * 8 + j, n * 8 + j, n * 8 + m, i * 8 + m]);
+        const n = (i + 1) % 28, m = (j + 1) % 10;
+        f.push([i * 10 + j, n * 10 + j, n * 10 + m, i * 10 + m]);
       }
     } else if (shape === "rect") {
       v.push([-0.5, -0.5, 0], [0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 0]); f.push([0, 1, 2, 3]);
@@ -4764,7 +4789,7 @@ m => m
       for (let i = 0; i < 8; i++) v.push([i & 1 ? 0.5 : -0.5, i & 2 ? 0.5 : -0.5, i & 4 ? 0.5 : -0.5]);
       f.push([0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]);
     }
-    return { v: v, f: f };
+    return { v: v, f: f, flat: shape === "rect" || shape === "triangle" || shape === "disc" };
   }
   function turn(p, rx, ry, rz) {
     let x = p[0], y = p[1], z = p[2], c = Math.cos(rx), s = Math.sin(rx), t;
@@ -4776,12 +4801,23 @@ m => m
   function holoParts(list) {
     const num = (n, d, lo, hi) => Math.max(lo, Math.min(hi, Number.isFinite(+n) ? +n : d));
     const vec = (a, d, lo, hi) => [0, 1, 2].map((i) => num(a && a[i], d, lo, hi));
-    const parts = list.slice(0, 40).map((p) => ({
+    const parts = list.slice(0, 60).map((p) => {
+      let mesh = holoMesh(p.shape, p), size = p.size, pos = p.pos;
+      const own = (p.shape === "tube" && Array.isArray(p.path)) || (p.shape === "lathe" && Array.isArray(p.profile));
+      if (own && mesh.v.length > 8) {
+        const lo = [0, 1, 2].map((i) => Math.min.apply(null, mesh.v.map((q) => q[i]))), hi = [0, 1, 2].map((i) => Math.max.apply(null, mesh.v.map((q) => q[i])));
+        const span = [0, 1, 2].map((i) => hi[i] - lo[i] || 0.01);
+        mesh.v = mesh.v.map((q) => q.map((x, i) => (x - (lo[i] + hi[i]) / 2) / span[i]));
+        size = span;
+        pos = [0, 1, 2].map((i) => (lo[i] + hi[i]) / 2 + (+(p.pos && p.pos[i]) || 0));
+      }
+      return {
       label: String(p.label || p.shape || "part").slice(0, 24), info: String(p.info || "").slice(0, 120),
-      mesh: holoMesh(p.shape), size: vec(p.size, 1, 0.03, 4), pos: vec(p.pos, 0, -3, 3),
+      mesh: mesh, size: vec(size, 1, 0.02, 4), pos: vec(pos, 0, -3, 3),
       rot: vec(p.rot, 0, -360, 360).map((d) => d * Math.PI / 180),
       color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : "#67e8f9"
-    }));
+      };
+    });
     if (!parts.length) throw new Error("That design came out empty. Try again.");
     // centre the model and fit it into one unit
     const lo = [9, 9, 9], hi = [-9, -9, -9];
@@ -4795,7 +4831,7 @@ m => m
     const k = holoObjs.length;
     const o = { name: String(spec.name || "object").slice(0, 30), parts: parts, x: at ? at.x : holoCanvas.clientWidth * (0.5 + [0, -0.22, 0.22][k % 3]),
       y: at ? at.y : holoCanvas.clientHeight * 0.4, s: Math.min(holoCanvas.clientWidth, holoCanvas.clientHeight) * 0.34,
-      rx: -0.35, ry: 0.6, rz: 0, spin: true, open: 0, openTo: 0, born: performance.now() };
+      rx: -0.3, ry: 0.35, rz: 0, spin: true, open: 0, openTo: 0, born: performance.now() };
     holoObjs.push(o);
     if (holoObjs.length > 8) holoObjs.shift();
     holoSel = o;
@@ -4806,25 +4842,42 @@ m => m
     if (o.spin && !(grab && grab.o === o)) o.ry += 0.008;
     o.open += (o.openTo - o.open) * 0.12;
     const grow = Math.min(1, (now - o.born) / 500), sel = o === holoSel;
-    hctx.lineWidth = sel ? 1.6 : 1;
-    const project = (p) => { const q = turn(p, o.rx, o.ry, o.rz), d = 2.6 / (2.6 + q[2]); return [o.x + q[0] * o.s * grow * d, o.y - q[1] * o.s * grow * d]; };
-    const labels = [];
+    const labels = [], faces = [], k = o.s * grow;
     o.parts.forEach((part) => {
       const spread = 1 + o.open * 1.3;
-      const pts = part.mesh.v.map((v) => {
+      const view = part.mesh.v.map((v) => {
         const r = turn([v[0] * part.size[0], v[1] * part.size[1], v[2] * part.size[2]], part.rot[0], part.rot[1], part.rot[2]);
-        return project([r[0] + part.pos[0] * spread, r[1] + part.pos[1] * spread, r[2] + part.pos[2] * spread]);
+        return turn([r[0] + part.pos[0] * spread, r[1] + part.pos[1] * spread, r[2] + part.pos[2] * spread], o.rx, o.ry, o.rz);
       });
-      hctx.beginPath();
-      part.mesh.f.forEach((face) => { face.forEach((i, n) => hctx[n ? "lineTo" : "moveTo"](pts[i][0], pts[i][1])); hctx.closePath(); });
-      hctx.fillStyle = part.color + "0c"; hctx.strokeStyle = part.color + (sel ? "dd" : "88");
-      hctx.fill(); hctx.stroke();
-      const centre = project(part.pos.map((n) => n * spread));
-      part.screen = { x: centre[0], y: centre[1] };
-      if (o.open > 0.5) labels.push([part.label, centre]);
+      const pts = view.map((q) => { const d = 2.6 / (2.6 + q[2]); return [o.x + q[0] * k * d, o.y - q[1] * k * d]; });
+      const rgb = [1, 3, 5].map((i) => parseInt(part.color.slice(i, i + 2), 16));
+      part.mesh.f.forEach((face) => {
+        const a = view[face[0]], b = view[face[Math.floor(face.length / 3)]], c = view[face[Math.floor(face.length * 2 / 3)]];
+        let n = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])];
+        const len = Math.hypot(n[0], n[1], n[2]);
+        if (!len) { n = [(b[1] - a[1]), 0, -1]; }
+        const lit = Math.abs(n[0] * -0.4 + n[1] * 0.55 + n[2] * -0.73) / (len || 1);
+        const light = 0.38 + 0.62 * lit, shine = Math.pow(lit, 18) * 90;
+        faces.push({ z: face.reduce((t, i) => t + view[i][2], 0) / face.length, pts: face.map((i) => pts[i]), flat: part.mesh.flat,
+          color: "rgba(" + rgb.map((x) => Math.round(Math.min(255, x * light + shine))).join(",") + "," + (part.mesh.flat ? 0.35 : 0.94) + ")", edge: part.color });
+      });
+      const q = turn(part.pos.map((n) => n * spread), o.rx, o.ry, o.rz), d = 2.6 / (2.6 + q[2]);
+      part.screen = { x: o.x + q[0] * k * d, y: o.y - q[1] * k * d };
+      if (o.open > 0.5 && !labels.some((l) => l[0] === part.label)) labels.push([part.label, part.screen]);
     });
+    faces.sort((a, b) => b.z - a.z); // far faces first
+    faces.forEach((face) => {
+      hctx.beginPath();
+      face.pts.forEach((p, i) => hctx[i ? "lineTo" : "moveTo"](p[0], p[1]));
+      hctx.closePath();
+      hctx.fillStyle = face.color; hctx.fill();
+      hctx.strokeStyle = face.flat ? face.edge : face.color; hctx.lineWidth = face.flat ? 3 : 0.6; hctx.stroke();
+    });
+    hctx.lineWidth = 1.5;
     hctx.font = "600 12px Inter, sans-serif"; hctx.textAlign = "center"; hctx.fillStyle = "#fff";
-    labels.forEach((l) => hctx.fillText(l[0], l[1][0], l[1][1]));
+    hctx.strokeStyle = "rgba(0,0,0,.8)"; hctx.lineWidth = 3;
+    labels.forEach((l) => { hctx.strokeText(l[0], l[1].x, l[1].y); hctx.fillText(l[0], l[1].x, l[1].y); });
+    hctx.lineWidth = 1.5;
     if (sel) {
       hctx.strokeStyle = "rgba(103,232,249,.7)";
       hctx.beginPath(); hctx.ellipse(o.x, o.y + o.s * 0.68, o.s * 0.5, o.s * 0.1, 0, 0, 2 * Math.PI); hctx.stroke();
@@ -5017,6 +5070,48 @@ m => m
     snowman: () => [P("base", "sphere", [1, 1, 1], [0, -.6, 0], "#e2e8f0"), P("middle", "sphere", [.75, .75, .75], [0, .15, 0], "#e2e8f0"), P("head", "sphere", [.5, .5, .5], [0, .7, 0], "#ffffff"),
       P("nose", "cone", [.1, .35, .1], [0, .7, .38], "#fb923c", [90, 0, 0]), P("hat", "cylinder", [.4, .3, .4], [0, 1.05, 0], "#f472b6")]
   };
+  const W = "#f1f5f9", DARK = "#1f2937", METAL = "#cbd5e1", GOLD = "#fbbf24";
+  Object.assign(HOLO_READY, {
+    earbuds: () => [
+      P("charging case", "roundbox", [1.5, .75, .8], [0, -.55, 0], W), P("case lid", "roundbox", [1.5, .3, .8], [0, -.02, -.62], W, [-72, 0, 0]),
+      P("hinge", "cylinder", [.07, .7, .07], [0, -.22, -.4], METAL, [0, 0, 90]), P("status light", "sphere", [.06, .06, .04], [0, -.45, .4], "#4ade80"),
+      P("charging port", "roundbox", [.2, .07, .04], [0, -.82, .39], DARK)].concat(...[-1, 1].map((k) => [
+        P("earbud slot", "cylinder", [.34, .03, .3], [k * .38, -.17, 0], DARK),
+        P("earbud body", "sphere", [.36, .38, .32], [k * .45, .55, 0], W),
+        P("stem", "tube", null, null, W), P("ear tip", "lathe", null, [k * .28, .56, .02], "#94a3b8"),
+        P("speaker mesh", "cylinder", [.13, .03, .13], [k * .15, .56, .02], DARK, [0, 0, 90]),
+        P("touch sensor", "cylinder", [.17, .03, .17], [k * .62, .57, 0], METAL, [0, 0, 90]),
+        P("microphone", "sphere", [.05, .05, .05], [k * .52, .06, .06], DARK),
+        P("charging contact", "cylinder", [.1, .06, .1], [k * .48, -.02, 0], GOLD)
+      ].map((q) => {
+        if (q.label === "stem") return Object.assign(q, { path: [[k * .48, .5, 0], [k * .5, .3, .03], [k * .48, .02, 0]], radius: .07 });
+        if (q.label === "ear tip") return Object.assign(q, { profile: [[.06, -.09], [.13, -.06], [.14, .02], [.09, .09], [.04, .09]], rot: [0, 0, k * 90] });
+        return q;
+      }))),
+    phone: () => [P("frame", "roundbox", [.9, 1.85, .12], [0, 0, 0], METAL), P("screen", "roundbox", [.8, 1.72, .03], [0, 0, .06], "#1e3a8a"),
+      P("front camera", "sphere", [.06, .06, .03], [0, .78, .09], DARK), P("camera block", "roundbox", [.4, .45, .06], [-.18, .6, -.08], DARK),
+      P("lens", "cylinder", [.14, .06, .14], [-.26, .7, -.12], "#38bdf8", [90, 0, 0]), P("lens", "cylinder", [.14, .06, .14], [-.26, .5, -.12], "#38bdf8", [90, 0, 0]),
+      P("flash", "sphere", [.06, .06, .03], [-.07, .7, -.11], GOLD), P("power button", "roundbox", [.04, .25, .05], [.46, .25, 0], METAL),
+      P("volume buttons", "roundbox", [.04, .45, .05], [-.46, .3, 0], METAL), P("charging port", "roundbox", [.16, .03, .05], [0, -.92, 0], DARK)],
+    watch: () => [P("case", "roundbox", [.9, .95, .28], [0, 0, 0], METAL), P("screen", "roundbox", [.75, .8, .04], [0, 0, .14], DARK),
+      P("crown", "cylinder", [.18, .12, .18], [.51, .12, 0], GOLD, [0, 0, 90]), P("side button", "roundbox", [.05, .25, .1], [.47, -.2, 0], METAL),
+      P("heart sensor", "cylinder", [.35, .05, .35], [0, 0, -.15], "#4ade80", [90, 0, 0])].concat([-1, 1].map((k) =>
+      Object.assign(P("strap", "roundbox", [.6, .85, .08], [0, k * .83, -.12], "#334155"), { rot: [k * 18, 0, 0] }))),
+    headphones: () => [Object.assign(P("headband", "tube", null, null, DARK), { path: [[-.75, -.1, 0], [-.68, .55, 0], [0, .85, 0], [.68, .55, 0], [.75, -.1, 0]], radius: .08 })].concat(...[-1, 1].map((k) => [
+      P("ear cup", "roundbox", [.35, .7, .55], [k * .76, -.38, 0], "#475569"), P("cushion", "torus", [.6, .9, .5], [k * .56, -.38, 0], DARK, [0, 0, 90]),
+      P("speaker driver", "cylinder", [.32, .06, .32], [k * .58, -.38, 0], METAL, [0, 0, 90])])),
+    laptop: () => [P("base", "roundbox", [1.8, .09, 1.2], [0, -.5, 0], METAL), P("keyboard", "box", [1.55, .02, .6], [0, -.445, -.15], DARK),
+      P("trackpad", "box", [.5, .015, .3], [0, -.447, .36], "#94a3b8"), P("lid", "roundbox", [1.8, 1.15, .06], [0, .08, -.72], METAL, [-12, 0, 0]),
+      P("screen", "box", [1.65, 1, .02], [0, .085, -.675], "#1d4ed8", [-12, 0, 0])],
+    bottle: () => [Object.assign(P("bottle", "lathe", null, null, "#38bdf8"), { profile: [[0, -.9], [.33, -.9], [.36, -.8], [.36, .35], [.3, .5], [.13, .68], [.13, .8], [0, .8]] }),
+      P("label", "cylinder", [.74, .45, .74], [0, -.2, 0], W), P("cap", "cylinder", [.3, .16, .3], [0, .88, 0], "#1d4ed8")],
+    mug: () => [Object.assign(P("cup", "lathe", null, null, W), { profile: [[0, -.5], [.42, -.5], [.47, -.4], [.47, .5], [.41, .5], [.41, -.38], [0, -.38]] }),
+      Object.assign(P("handle", "tube", null, null, W), { path: [[.45, .28, 0], [.75, .22, 0], [.75, -.2, 0], [.45, -.28, 0]], radius: .07 }),
+      P("coffee", "cylinder", [.8, .04, .8], [0, .3, 0], "#78350f")]
+  });
+  const HOLO_ALIAS = { buds: "earbuds", "ear buds": "earbuds", earbud: "earbuds", airpods: "earbuds", "air pods": "earbuds", "wireless earbuds": "earbuds", "tws earbuds": "earbuds",
+    mobile: "phone", smartphone: "phone", "mobile phone": "phone", smartwatch: "watch", "smart watch": "watch", headphone: "headphones", headset: "headphones", cup: "mug", "coffee mug": "mug", "water bottle": "bottle" };
+
   const HOLO_COLORS = { red: "#f87171", blue: "#38bdf8", green: "#4ade80", yellow: "#fde047", pink: "#f472b6", purple: "#a78bfa", orange: "#fb923c", white: "#ffffff" };
 
   /* ----- placing ----- */
@@ -5034,9 +5129,12 @@ m => m
     }).filter(Boolean);
   }
   async function holoStream(model, idea, onText, ctl, image) {
-    let alarm = setTimeout(() => ctl.abort(), image ? 20000 : 9000); // silent model: try the next one
-    const body = { model: model, provider: { sort: "latency" }, reasoning: { effort: "low" }, max_tokens: 3500, stream: true, messages: [
-      { role: "system", content: 'Build a 3D model of the request from simple solids. Output ONLY one JSON object per line, one line per part, no other text:\n{"label":"wheel","shape":"cylinder","size":[0.5,0.2,0.5],"pos":[0.6,-0.3,0.5],"rot":[90,0,0],"color":"#fde047"}\nshape: box, sphere, cylinder, cone, pyramid or torus. y is up. size = full width,height,depth. pos = part centre. rot in degrees. cylinder, cone, torus axes point along y. 8 to 20 parts, biggest first, touching each other, bright colors.' },
+    let alarm = setTimeout(() => ctl.abort(), 25000); // silent model: try the next one
+    const body = { model: model, provider: { sort: "latency" }, reasoning: { effort: "low" }, max_tokens: 7000, stream: true, messages: [
+      { role: "system", content: 'You are an expert product 3D modeller. Build a REALISTIC model of the real object, with its true anatomy and proportions: every visible component (for earbuds: charging case, lid, both buds, stems, ear tips, speaker mesh, microphones, light, port), never a few flat symbols. ' +
+        'Output ONLY one JSON object per line, one line per part, 15 to 45 parts, biggest first, no other text:\n{"label":"stem","shape":"tube","path":[[0.4,0.5,0],[0.42,0.2,0.03],[0.4,0,0]],"radius":0.07,"color":"#f1f5f9"}\n{"label":"case","shape":"roundbox","size":[1.5,0.75,0.8],"pos":[0,-0.5,0],"rot":[0,0,0],"color":"#f1f5f9"}\n' +
+        'shapes: roundbox (rounded corners), box, sphere (ellipsoid), capsule, cylinder, cone, torus, pyramid, tube (path points + radius, for wires, handles, stems, frames), lathe ("profile":[[radius,y],...] spun around y, plus pos, for bottles, cups, nozzles, tips, wheels). ' +
+        'y is up, +z faces the viewer. size = full width,height,depth. pos = part centre. rot in degrees. cylinder, cone, torus, capsule axes point along y. Keep coordinates between -2 and 2. Parts must touch or fit together. Use the real colors and materials of the object.' },
       { role: "user", content: image ? [{ type: "text", text: idea }, { type: "image_url", image_url: { url: image } }] : idea }
     ] };
     try {
@@ -5060,7 +5158,7 @@ m => m
           const d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
           if (!d) return;
           clearTimeout(alarm);
-          alarm = setTimeout(() => ctl.abort(), 12000);
+          alarm = setTimeout(() => ctl.abort(), 20000);
           text += d;
           onText(text);
         });
@@ -5068,9 +5166,11 @@ m => m
     } finally { clearTimeout(alarm); }
   }
   async function holoDesign(idea, at) {
-    let name = idea.replace(/^(a|an|the|one|some)\s+/i, "").trim();
+    const strip = (t) => t.replace(/^((a|an|the|one|some|my|3d|3-d|real|realistic|pair of)\s+|(prototype|model|hologram|design)\s+(of\s+)?)+/i, "").trim();
+    let name = strip(idea).replace(/\s+(prototype|model|hologram)$/i, "");
     const color = (name.match(new RegExp("^(" + Object.keys(HOLO_COLORS).join("|") + ")\\s+", "i")) || [])[1];
-    const bare = (color ? name.slice(color.length).trim() : name).toLowerCase();
+    let bare = (color ? name.slice(color.length).trim() : name).toLowerCase();
+    bare = HOLO_ALIAS[bare] || bare;
     const flat = { rectangle: ["rect", [1.6, 1, 0]], square: ["rect", [1, 1, 0]], circle: ["disc", [1, 1, 0]], triangle: ["triangle", [1.1, 1, 0]] }[bare.replace(/\s*shape$/, "")];
     if (flat) {
       const o = holoAdd({ name: name, parts: [{ shape: flat[0], size: flat[1], label: bare, color: HOLO_COLORS[(color || "").toLowerCase()] }] }, at);
@@ -5095,7 +5195,9 @@ m => m
     camSay("Designing " + name + "…");
     const run = camRun;
     let obj = null, count = 0, problem = "";
-    for (const model of MODEL_POOLS.fast) {
+    const designers = MODEL_POOLS.code.slice(0, 2).concat("google/gemma-4-31b-it:free");
+    if (state.model && state.model !== DEFAULT_MODEL) designers.unshift(state.model); // the model chosen in Settings goes first
+    for (const model of designers) {
       try {
         await holoStream(model, idea, (text) => {
           if (run !== camRun) return;
