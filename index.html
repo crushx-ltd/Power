@@ -410,8 +410,10 @@ m => m
 #cam .hud{background:linear-gradient(rgba(0,0,0,.45),transparent 18%,transparent 68%,rgba(0,0,0,.6))}
 #camStatus:not(:empty){background:rgba(8,15,35,.6);border-radius:999px;padding:8px 14px}
 #camTools{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-#holoHelp{display:none;margin-top:8px;align-self:flex-start;background:rgba(8,15,35,.7);border-radius:14px;padding:8px 12px;font-size:13px;line-height:1.7}
-#cam.holo #holoHelp{display:block}
+#camScan{display:none}
+#cam.holo #camScan{display:block}
+#cam.holo #camLook{display:none}
+#cam.holo{touch-action:none}
 #cam.holo #camLive,#cam.holo #camBoth{display:none}
 #cam.holo #camTools{grid-template-columns:repeat(4,1fr)}
 </style>
@@ -420,11 +422,6 @@ m => m
   <canvas id="holoCanvas"></canvas>
   <div class="hud">
     <div style="display:flex;align-items:center;gap:10px"><span id="camStatus" style="flex:1"></span><button id="camClose" style="padding:8px 16px">✕ Close</button></div>
-    <details id="holoHelp" style="margin-bottom:auto"><summary>✋ Gestures</summary>
-      🤏 Pinch object: move<br>🤏 Pinch empty space and drag: rotate<br>🤏🤏 Both hands: resize and twist<br>
-      ✌️ Hold: new shape<br>☝️ Hold: place object there<br>🖐 Hold: open &nbsp; ✊ Hold: close<br>👍 Hold: spin on/off<br>👎 Hold: delete<br>👀 Look at an object: select<br>
-      🎤 Say "create a rocket"
-    </details>
     <div>
       <div id="camText" aria-live="polite"></div>
       <form id="camForm" style="display:flex;gap:6px;margin-bottom:8px">
@@ -432,7 +429,7 @@ m => m
         <button style="padding:10px 18px">Send</button>
       </form>
       <div id="camTools">
-        <button id="camHolo" type="button">🧊 Hologram</button><button id="camTalk" type="button">🎤 Talk</button><button id="camLook" type="button">🔍 Analyze</button><button id="camFlip" type="button">🔄 Flip</button><button id="camLive" type="button">🔴 Live</button><button id="camBoth" type="button">📸 Both</button>
+        <button id="camHolo" type="button">🧊 Hologram</button><button id="camTalk" type="button">🎤 Talk</button><button id="camScan" type="button">📦 Scan</button><button id="camLook" type="button">🔍 Analyze</button><button id="camFlip" type="button">🔄 Flip</button><button id="camLive" type="button">🔴 Live</button><button id="camBoth" type="button">📸 Both</button>
       </div>
     </div>
   </div>
@@ -4696,6 +4693,7 @@ m => m
   el("camLook").addEventListener("click", () => camAsk(""));
   el("camBoth").addEventListener("click", () => camAsk("", false, true));
   el("camLive").addEventListener("click", () => camSetLive(!camLiveTimer));
+  el("camScan").addEventListener("click", holoScan);
   el("camHolo").addEventListener("click", () => holoSet(!holoOn));
   el("camTalk").addEventListener("click", () => camSetTalk(!camTalk));
   el("camForm").addEventListener("submit", (e) => {
@@ -4755,6 +4753,13 @@ m => m
         const n = (i + 1) % 18, m = (j + 1) % 8;
         f.push([i * 8 + j, n * 8 + j, n * 8 + m, i * 8 + m]);
       }
+    } else if (shape === "rect") {
+      v.push([-0.5, -0.5, 0], [0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 0]); f.push([0, 1, 2, 3]);
+    } else if (shape === "triangle") {
+      v.push([-0.5, -0.5, 0], [0.5, -0.5, 0], [0, 0.5, 0]); f.push([0, 1, 2]);
+    } else if (shape === "disc") {
+      for (let i = 0; i < 40; i++) v.push([0.5 * Math.cos(i / 20 * Math.PI), 0.5 * Math.sin(i / 20 * Math.PI), 0]);
+      f.push(v.map((_, i) => i));
     } else {
       for (let i = 0; i < 8; i++) v.push([i & 1 ? 0.5 : -0.5, i & 2 ? 0.5 : -0.5, i & 4 ? 0.5 : -0.5]);
       f.push([0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]);
@@ -4772,7 +4777,7 @@ m => m
     const num = (n, d, lo, hi) => Math.max(lo, Math.min(hi, Number.isFinite(+n) ? +n : d));
     const vec = (a, d, lo, hi) => [0, 1, 2].map((i) => num(a && a[i], d, lo, hi));
     const parts = list.slice(0, 40).map((p) => ({
-      label: String(p.label || p.shape || "part").slice(0, 24),
+      label: String(p.label || p.shape || "part").slice(0, 24), info: String(p.info || "").slice(0, 120),
       mesh: holoMesh(p.shape), size: vec(p.size, 1, 0.03, 4), pos: vec(p.pos, 0, -3, 3),
       rot: vec(p.rot, 0, -360, 360).map((d) => d * Math.PI / 180),
       color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : "#67e8f9"
@@ -4794,7 +4799,6 @@ m => m
     holoObjs.push(o);
     if (holoObjs.length > 8) holoObjs.shift();
     holoSel = o;
-    el("holoHelp").open = false; // keep the view clear
     return o;
   }
   function holoShape(shape, at) { return holoAdd({ name: shape, parts: [{ shape: shape, label: shape }] }, at); }
@@ -4815,7 +4819,9 @@ m => m
       part.mesh.f.forEach((face) => { face.forEach((i, n) => hctx[n ? "lineTo" : "moveTo"](pts[i][0], pts[i][1])); hctx.closePath(); });
       hctx.fillStyle = part.color + "0c"; hctx.strokeStyle = part.color + (sel ? "dd" : "88");
       hctx.fill(); hctx.stroke();
-      if (o.open > 0.5) labels.push([part.label, project(part.pos.map((n) => n * spread))]);
+      const centre = project(part.pos.map((n) => n * spread));
+      part.screen = { x: centre[0], y: centre[1] };
+      if (o.open > 0.5) labels.push([part.label, centre]);
     });
     hctx.font = "600 12px Inter, sans-serif"; hctx.textAlign = "center"; hctx.fillStyle = "#fff";
     labels.forEach((l) => hctx.fillText(l[0], l[1][0], l[1][1]));
@@ -4836,6 +4842,26 @@ m => m
   function objectAt(p) {
     return holoObjs.slice().reverse().find((o) => dist(o, p) < o.s * 0.65) || null;
   }
+  function holoSign(lm, model) { // which fingers are straight decides the sign; far more forgiving than the model alone
+    const d = (a, b) => dist(lm[a], lm[b]);
+    const palm = d(0, 9) || 1;
+    const up = [[8, 6], [12, 10], [16, 14], [20, 18]].map((f) => d(0, f[0]) > d(0, f[1]) * 1.12);
+    const thumb = d(4, 17) > d(3, 17) * 1.04 && d(4, 5) > palm * 0.6;
+    const n = up.filter(Boolean).length;
+    if (n === 0 && thumb && lm[4].y < lm[5].y - palm * 0.35) return "Thumb_Up";
+    if (n === 0 && thumb && lm[4].y > lm[0].y + palm * 0.15) return "Thumb_Down";
+    if (n === 0) return "Closed_Fist";
+    if (n >= 4) return "Open_Palm";
+    if (up[0] && up[1] && n === 2) return "Victory";
+    if (up[0] && n === 1) return "Pointing_Up";
+    return model;
+  }
+  function holoExplore(p) {
+    let best = null, gap = 50;
+    holoObjs.forEach((o) => { if (o.openTo) o.parts.forEach((part) => { const d = part.screen ? dist(part.screen, p) : gap; if (d < gap) { gap = d; best = part; holoSel = o; } }); });
+    if (best) el("camText").textContent = best.label + (best.info ? ": " + best.info : "");
+    return best;
+  }
   function holoRemove(o) {
     holoObjs = holoObjs.filter((x) => x !== o);
     holoSel = holoObjs[holoObjs.length - 1] || null;
@@ -4848,11 +4874,12 @@ m => m
     holoFrame++;
     const r = trackers.hand.recognizeForVideo(camVideo, now);
     hands = (r.landmarks || []).map((lm, i) => {
-      const pts = lm.map(toScreen), thumb = pts[4], index = pts[8];
+      const pts = lm.map(toScreen), thumb = pts[4], index = pts[8], palm = dist(pts[0], pts[9]) || 1;
       const was = hands[i] && hands[i].pinch;
-      return { pts: pts, at: { x: (thumb.x + index.x) / 2, y: (thumb.y + index.y) / 2 },
-        pinch: dist(thumb, index) / (dist(pts[0], pts[9]) || 1) < (was ? 0.55 : 0.35),
-        gesture: (r.gestures && r.gestures[i] && r.gestures[i][0] && r.gestures[i][0].categoryName) || "None" };
+      // a pinch needs the index finger reaching out, so a fist is not mistaken for one
+      const pinch = dist(thumb, index) / palm < (was ? 0.65 : 0.45) && dist(pts[0], index) / palm > (was ? 0.95 : 1.2);
+      return { pts: pts, at: { x: (thumb.x + index.x) / 2, y: (thumb.y + index.y) / 2 }, pinch: pinch,
+        gesture: pinch ? "Pinch" : holoSign(pts, (r.gestures && r.gestures[i] && r.gestures[i][0] && r.gestures[i][0].categoryName) || "None") };
     });
     if (trackers.face && holoFrame % 5 === 0) {
       const f = trackers.face.detectForVideo(camVideo, now);
@@ -4889,6 +4916,7 @@ m => m
       two = null;
       const p = pinching[0].at;
       if (!grab) {
+        if (holoExplore(p)) { grab = { o: null, last: p }; return; }
         const o = objectAt(p);
         if (o) holoSel = o;
         grab = { o: o || holoSel, move: !!o, last: p };
@@ -4903,8 +4931,9 @@ m => m
     // held hand signs: Victory = new shape, Open palm = open, Fist = close, Thumb down = delete, Thumb up = spin
     const h = !pinching.length && hands.find((x) => ["Victory", "Open_Palm", "Closed_Fist", "Thumb_Down", "Thumb_Up", "Pointing_Up"].includes(x.gesture));
     const key = h ? h.gesture : "";
-    if (key !== hold.key) hold = { key: key, since: now, done: false };
-    else if (h && !hold.done && now - hold.since > 800) {
+    if (key === hold.key) hold.seen = now;
+    else if (now - (hold.seen || 0) > 250) hold = { key: key, since: now, seen: now, done: false }; // ignore brief flicker
+    if (h && key === hold.key && !hold.done && now - hold.since > 600) {
       hold.done = true;
       const at = h.pts[9], o = objectAt(at) || holoSel;
       if (key === "Victory") { holoShape(["box", "sphere", "pyramid", "cylinder", "torus", "cone"][shapeTurn++ % 6], { x: at.x, y: Math.max(90, at.y - 110) }); camSay("New shape"); }
@@ -4925,22 +4954,17 @@ m => m
     else if (look && now - gazeSince > 1000) holoSel = look;
   }
   function holoOverlay(now) {
-    const line = (a, b) => { hctx.beginPath(); hctx.moveTo(a.x, a.y); hctx.lineTo(b.x, b.y); hctx.stroke(); };
     hctx.lineWidth = 2;
-    if (body) {
-      hctx.strokeStyle = "rgba(196,181,253,.45)";
-      [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24]].forEach((s) => { const a = body[s[0]], b = body[s[1]]; if (a && b && a.seen && b.seen) line(a, b); });
-    }
-    hands.forEach((h) => {
-      hctx.strokeStyle = "rgba(103,232,249,.55)";
-      [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [0, 17]].forEach((c) => c.slice(1).forEach((i, n) => line(h.pts[c[n]], h.pts[i])));
+    const ICONS = { Pinch: "🤏 Grab", Victory: "✌️ New shape", Open_Palm: "🖐 Open", Closed_Fist: "✊ Close", Thumb_Up: "👍 Spin", Thumb_Down: "👎 Delete", Pointing_Up: "☝️ Place" };
+    hands.forEach((h) => { // just a dot and the name of the sign she sees
       hctx.fillStyle = h.pinch ? "#fde047" : "#67e8f9";
       hctx.beginPath(); hctx.arc(h.at.x, h.at.y, h.pinch ? 9 : 5, 0, 2 * Math.PI); hctx.fill();
+      if (ICONS[h.gesture]) { hctx.font = "600 14px Inter, sans-serif"; hctx.textAlign = "center"; hctx.fillStyle = "#fff"; hctx.fillText(ICONS[h.gesture], h.at.x, h.at.y - 40); }
     });
     if (hold.key && !hold.done && hands[0]) { // progress ring while holding a sign
       const h = hands.find((x) => x.gesture === hold.key) || hands[0];
       hctx.strokeStyle = "#fde047"; hctx.lineWidth = 4;
-      hctx.beginPath(); hctx.arc(h.pts[9].x, h.pts[9].y, 30, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(1, (now - hold.since) / 800)); hctx.stroke();
+      hctx.beginPath(); hctx.arc(h.pts[9].x, h.pts[9].y, 30, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(1, (now - hold.since) / 600)); hctx.stroke();
     }
     if (gaze) { hctx.strokeStyle = "rgba(255,255,255,.6)"; hctx.lineWidth = 1.5; hctx.beginPath(); hctx.arc(gaze.x, gaze.y, 12, 0, 2 * Math.PI); hctx.stroke(); }
   }
@@ -4965,7 +4989,6 @@ m => m
     if (!on) { hctx.clearRect(0, 0, holoCanvas.width, holoCanvas.height); return; }
     camSetLive(false);
     el("camText").textContent = "";
-    el("holoHelp").open = false; // tap "Gestures" to see the list
     holoLoop();
     if (camSide !== "user") await camStart("user").catch(camError); // hands and eyes need the front camera
     if (!trackers) camSay("Loading hand tracking…");
@@ -5010,11 +5033,11 @@ m => m
       try { const p = JSON.parse(chunk.replace(/,\s*([\]}])/g, "$1")); return p && p.shape ? p : null; } catch (e) { return null; }
     }).filter(Boolean);
   }
-  async function holoStream(model, idea, onText, ctl) {
-    let alarm = setTimeout(() => ctl.abort(), 9000); // silent model: try the next one
+  async function holoStream(model, idea, onText, ctl, image) {
+    let alarm = setTimeout(() => ctl.abort(), image ? 20000 : 9000); // silent model: try the next one
     const body = { model: model, provider: { sort: "latency" }, reasoning: { effort: "low" }, max_tokens: 3500, stream: true, messages: [
       { role: "system", content: 'Build a 3D model of the request from simple solids. Output ONLY one JSON object per line, one line per part, no other text:\n{"label":"wheel","shape":"cylinder","size":[0.5,0.2,0.5],"pos":[0.6,-0.3,0.5],"rot":[90,0,0],"color":"#fde047"}\nshape: box, sphere, cylinder, cone, pyramid or torus. y is up. size = full width,height,depth. pos = part centre. rot in degrees. cylinder, cone, torus axes point along y. 8 to 20 parts, biggest first, touching each other, bright colors.' },
-      { role: "user", content: idea }
+      { role: "user", content: image ? [{ type: "text", text: idea }, { type: "image_url", image_url: { url: image } }] : idea }
     ] };
     try {
       const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -5048,6 +5071,18 @@ m => m
     let name = idea.replace(/^(a|an|the|one|some)\s+/i, "").trim();
     const color = (name.match(new RegExp("^(" + Object.keys(HOLO_COLORS).join("|") + ")\\s+", "i")) || [])[1];
     const bare = (color ? name.slice(color.length).trim() : name).toLowerCase();
+    const flat = { rectangle: ["rect", [1.6, 1, 0]], square: ["rect", [1, 1, 0]], circle: ["disc", [1, 1, 0]], triangle: ["triangle", [1.1, 1, 0]] }[bare.replace(/\s*shape$/, "")];
+    if (flat) {
+      const o = holoAdd({ name: name, parts: [{ shape: flat[0], size: flat[1], label: bare, color: HOLO_COLORS[(color || "").toLowerCase()] }] }, at);
+      o.rx = o.ry = 0; o.spin = false; // face the viewer so the sides look true
+      camSay("Made " + name);
+      return;
+    }
+    if (/^(cuboid|brick|3d rectangle|rectangular (box|prism))$/.test(bare)) {
+      holoAdd({ name: name, parts: [{ shape: "box", size: [1.7, 1, 1], label: bare, color: HOLO_COLORS[(color || "").toLowerCase()] }] }, at);
+      camSay("Made " + name);
+      return;
+    }
     const solid = { cube: "box", box: "box", sphere: "sphere", ball: "sphere", pyramid: "pyramid", cone: "cone", cylinder: "cylinder", torus: "torus", ring: "torus" }[bare];
     if (solid || HOLO_READY[bare]) {
       const parts = solid ? [{ shape: solid, label: bare }] : HOLO_READY[bare]();
@@ -5078,9 +5113,56 @@ m => m
     camSay(problem || "No design came back. Try a simpler name.");
   }
 
+  async function holoScan() {
+    if (!state.apiKey) { camSay("Add your OpenRouter key in Settings."); return; }
+    await holoSet(true);
+    const shot = camFrame();
+    if (!shot) { camSay("Camera isn't ready yet."); return; }
+    camSay("Scanning. Hold it still…");
+    const ask = 'Make a 3D prototype of the main object being held or shown in this photo. Ignore people, hands and background. Match its real shape, proportions and colors. Include the likely inside parts too. Add to every line an "info" key: one short sentence on what that part does. First line only: also add "object":"its name".';
+    const run = camRun;
+    let obj = null, count = 0, problem = "";
+    for (const model of MODEL_POOLS.vision) {
+      try {
+        await holoStream(model, ask, (text) => {
+          if (run !== camRun) return;
+          const list = holoReadParts(text);
+          if (list.length <= count) return;
+          count = list.length;
+          const name = String(list[0].object || "scanned object");
+          if (!obj) obj = holoAdd({ name: name, parts: list });
+          else obj.parts = holoParts(list);
+          camSay("Building " + obj.name + "… " + count + " parts");
+        }, new AbortController(), shot);
+      } catch (e) { problem = e.name === "AbortError" ? "The free models are busy. Try again." : e.message; }
+      if (run !== camRun) return;
+      if (obj) { camSay("Made " + obj.name + ". Say open, then tap a part."); return; }
+    }
+    camSay(problem || "Couldn't make out the object. Show it closer.");
+  }
+
+  let touch = null;
+  el("cam").addEventListener("pointerdown", (e) => {
+    if (!holoOn || e.target.closest("button, input, form, #camText")) return;
+    const p = { x: e.clientX, y: e.clientY };
+    if (holoExplore(p)) return;
+    const o = objectAt(p);
+    if (o) holoSel = o;
+    touch = { move: !!o, last: p };
+  });
+  el("cam").addEventListener("pointermove", (e) => {
+    if (!touch || !holoSel) return;
+    const dx = e.clientX - touch.last.x, dy = e.clientY - touch.last.y;
+    if (touch.move) { holoSel.x += dx; holoSel.y += dy; }
+    else { holoSel.ry += dx * 0.012; holoSel.rx += dy * 0.012; holoSel.spin = false; }
+    touch.last = { x: e.clientX, y: e.clientY };
+  });
+  ["pointerup", "pointercancel"].forEach((t) => el("cam").addEventListener(t, () => { touch = null; }));
+
   /* Voice and typed commands. Returns false for ordinary questions, so Power answers those. */
   function holoCommand(text) {
     const t = text.trim().toLowerCase().replace(/[.!?]+$/, "").replace(/^(hey |ok )?power[, ]+/, "").replace(/^(please |can you |could you )+/, "");
+    if (/^(scan|copy)( (it|this|that|the object))?$|prototype( of)?( (it|this|that))?$/.test(t)) { holoScan(); return true; }
     const WHERE = "(?:\\s+(?:(?:on|to|at|in)\\s+(?:the\\s+)?)?(left|right|top|bottom|center|middle|up|down|here)(?:\\s+side)?)";
     const move = t.match(new RegExp("^(?:place|put|move|keep)(?: it| this| that)?" + WHERE + "$"));
     if (move && holoOn && holoSel) { Object.assign(holoSel, holoSpot(move[1])); camSay("Placed " + holoSel.name); return true; }
