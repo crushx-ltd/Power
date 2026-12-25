@@ -5719,9 +5719,9 @@ m => m
   }
   const BACKUPS = [
     { id: "groqKey", name: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", model: "openai/gpt-oss-120b", cap: 4000 },
-    { id: "geminiKey", name: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", model: "gemini-3.1-flash-lite", cap: 6000 }
+    { id: "geminiKey", name: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent", native: true, model: "gemini-3.1-flash-lite", cap: 6000 }
   ];
-  const DEFAULT_KEYS = { geminiKey: "AQ.Ab8RN6KN8A2u9xrp4MEbT0xODKo5qKaU2UVApCoaYkXUbw1VqQ" };
+  const DEFAULT_KEYS = {}; // never put keys in the file
   const backupKey = (b) => lsGet("uac_" + b.id, "") || DEFAULT_KEYS[b.id] || "";
   const hasAI = () => !!(state.apiKey || BACKUPS.some(backupKey));
   BACKUPS.forEach((b) => { const i = el(b.id); i.value = backupKey(b); i.addEventListener("input", () => lsSet("uac_" + b.id, i.value.trim())); });
@@ -5732,12 +5732,19 @@ m => m
     for (const b of BACKUPS.filter(backupKey)) {
       camSay("Trying " + b.name + "…");
       try {
-        const resp = await fetch(b.url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + backupKey(b) },
-          body: JSON.stringify({ model: b.model, max_tokens: Math.min(maxTokens, b.cap), messages: [{ role: "user", content: content }] }), signal: AbortSignal.timeout(60000) });
+        const headers = { "Content-Type": "application/json" };
+        if (b.native) headers["x-goog-api-key"] = backupKey(b);
+        else headers.Authorization = "Bearer " + backupKey(b);
+        const body = b.native
+          ? { contents: [{ role: "user", parts: [{ text: content }] }], generationConfig: { maxOutputTokens: Math.min(maxTokens, b.cap) } }
+          : { model: b.model, max_tokens: Math.min(maxTokens, b.cap), messages: [{ role: "user", content: content }] };
+        const resp = await fetch(b.url, { method: "POST", headers: headers, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
         const data = await resp.json().catch(() => ({}));
-        const out = resp.ok && data.choices && data.choices[0] && data.choices[0].message.content;
+        const out = resp.ok && (b.native
+          ? (((data.candidates || [])[0] || {}).content || { parts: [] }).parts.filter((p) => !p.thought).map((p) => p.text || "").join("")
+          : data.choices && data.choices[0] && data.choices[0].message.content);
         if (out) return String(out);
-        problem = new Error(b.name + " failed (code " + resp.status + ")");
+        problem = new Error(b.name + " failed (code " + resp.status + ")" + (data.error && data.error.message ? ": " + data.error.message.slice(0, 120) : ""));
       } catch (e) { problem = new Error(b.name + " could not be reached"); }
     }
     throw problem;
