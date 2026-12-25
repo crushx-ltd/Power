@@ -2842,6 +2842,9 @@ m => m
   }
 
   /* Every AI request goes through here: if a provider fails, retry once on other models and report the real reason. */
+  function plainError(message) {
+    return /provider returned error/i.test(message) ? "The AI provider is failing right now. Try again in a minute. Instant objects like car or phone still work." : message;
+  }
   async function orFetch(url, options) {
     let resp = await fetch(url, options);
     if (resp.ok) return resp;
@@ -2852,14 +2855,17 @@ m => m
       const tried = [].concat(body.models || body.model || []);
       const pool = MODEL_POOLS[/"image_url"/.test(options.body) ? "vision" : "fast"];
       const others = Array.from(new Set(pool.concat(DEFAULT_MODEL))).filter((m) => tried.indexOf(m) < 0);
-      delete body.model; delete body.provider; delete body.reasoning; // extras some providers reject
-      body.models = (others.length ? others : pool).slice(0, 3);
-      resp = await fetch(url, Object.assign({}, options, { body: JSON.stringify(body) }));
-      if (resp.ok) return resp;
-      err = ((await resp.json().catch(() => ({}))).error) || err;
+      delete body.models; delete body.provider; delete body.reasoning; // extras some providers reject
+      for (const model of (others.length ? others : pool).slice(0, 2)) {
+        body.model = model;
+        resp = await fetch(url, Object.assign({}, options, { body: JSON.stringify(body) }));
+        if (resp.ok) return resp;
+        err = ((await resp.json().catch(() => ({}))).error) || err;
+      }
     }
     let why = (err.metadata && (typeof err.metadata.raw === "string" ? err.metadata.raw : "")) || err.message || "Request failed (" + resp.status + ")";
     if (resp.status === 429) why = "Model limit reached. Wait a minute and try again; if it keeps happening, today's free limit may be used up. (" + why.slice(0, 120) + ")";
+    else why = plainError(why) + (why === plainError(why) ? "" : " (code " + resp.status + ")");
     return new Response(JSON.stringify({ error: { message: why.slice(0, 260) } }), { status: resp.status, headers: { "Content-Type": "application/json" } });
   }
 
@@ -3058,7 +3064,7 @@ m => m
               if (dataStr === "[DONE]") continue;
               let json = null;
               try { json = JSON.parse(dataStr); } catch (_) { continue; }
-              if (json.error) throw new Error(json.error.message || "Model error");
+              if (json.error) throw new Error(plainError(json.error.message || "Model error"));
               const delta = json.choices && json.choices[0] && json.choices[0].delta && json.choices[0].delta.content;
               if (delta) {
                 clearTimeout(timer);
@@ -4669,7 +4675,7 @@ m => m
       else setTimeout(camListen, 500);
     };
     camRecog = r;
-    camSay("Listening…");
+    if (!holoOn) camSay("Listening…");
     try { r.start(); } catch (e) { camRecog = null; }
   }
   function camFrame() {
@@ -4990,7 +4996,7 @@ m => m
     holoFrame++;
     const began = performance.now();
     const r = trackers.hand.recognizeForVideo(camVideo, now);
-    holoNext = now + Math.max(33, (performance.now() - began) * 2.5); // slow phone: track less, keep drawing smooth
+    holoNext = now + Math.max(16, (performance.now() - began) * 1.4); // slow phone: track less, keep drawing smooth
     hands = (r.landmarks || []).map((lm, i) => {
       const before = hands[i] && hands[i].pts;
       const pts = lm.map(toScreen).map((p, j) => { // steady a shaky hand, but follow fast moves at once
@@ -5004,6 +5010,7 @@ m => m
       return { pts: pts, at: { x: (thumb.x + index.x) / 2, y: (thumb.y + index.y) / 2 }, pinch: pinch,
         gesture: pinch ? "Pinch" : holoSign(pts, (r.gestures && r.gestures[i] && r.gestures[i][0] && r.gestures[i][0].categoryName) || "None") };
     });
+    if (hands[0]) lastPoint = { x: hands[0].pts[8].x, y: hands[0].pts[8].y, at: now };
     if (trackers.face && !(r.landmarks || []).length && holoObjs.length > 1 && holoFrame % 6 === 0) {
       const f = trackers.face.detectForVideo(camVideo, now);
       const lm = f.faceLandmarks && f.faceLandmarks[0];
@@ -5050,8 +5057,8 @@ m => m
     const h = !pinching.length && hands.find((x) => ["Victory", "Open_Palm", "Closed_Fist", "Thumb_Down", "Thumb_Up", "Pointing_Up"].includes(x.gesture));
     const key = h ? h.gesture : "";
     if (key === hold.key) hold.seen = now;
-    else if (now - (hold.seen || 0) > 250) hold = { key: key, since: now, seen: now, done: false }; // ignore brief flicker
-    if (h && key === hold.key && !hold.done && now - hold.since > 600) {
+    else if (now - (hold.seen || 0) > 180) hold = { key: key, since: now, seen: now, done: false }; // ignore brief flicker
+    if (h && key === hold.key && !hold.done && now - hold.since > (key === "Thumb_Down" ? 500 : 280)) {
       hold.done = true;
       const at = h.pts[9], o = objectAt(at) || holoSel;
       if (key === "Victory") { holoShape(["box", "sphere", "pyramid", "cylinder", "torus", "cone"][shapeTurn++ % 6], { x: at.x, y: Math.max(90, at.y - 110) }); camSay("New shape"); }
@@ -5082,7 +5089,7 @@ m => m
     if (hold.key && !hold.done && hands[0]) { // progress ring while holding a sign
       const h = hands.find((x) => x.gesture === hold.key) || hands[0];
       hctx.strokeStyle = "#fde047"; hctx.lineWidth = 4;
-      hctx.beginPath(); hctx.arc(h.pts[9].x, h.pts[9].y, 30, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(1, (now - hold.since) / 600)); hctx.stroke();
+      hctx.beginPath(); hctx.arc(h.pts[9].x, h.pts[9].y, 30, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(1, (now - hold.since) / (hold.key === "Thumb_Down" ? 500 : 280))); hctx.stroke();
     }
     if (gaze) { hctx.strokeStyle = "rgba(255,255,255,.6)"; hctx.lineWidth = 1.5; hctx.beginPath(); hctx.arc(gaze.x, gaze.y, 12, 0, 2 * Math.PI); hctx.stroke(); }
   }
@@ -5112,7 +5119,7 @@ m => m
     holoLoop();
     if (camSide !== "user") await camStart("user").catch(camError); // hands and eyes need the front camera
     if (!trackers) camSay("Loading hand tracking…");
-    try { await holoLoad(); if (holoOn) camSay("Ready. Show your hand, or say: create a car"); }
+    try { await holoLoad(); if (holoOn) camSay("Ready (v24). Tap Talk, then say: add a car on the left"); }
     catch (e) { console.warn(e); camSay("Hand tracking didn't load. Voice and typed commands still work."); }
   }
 
@@ -5318,11 +5325,11 @@ m => m
       { role: "user", content: image ? [{ type: "text", text: idea }, { type: "image_url", image_url: { url: image } }] : idea }
     ] };
     try {
-      const resp = await orFetch("https://openrouter.ai/api/v1/chat/completions", {
+      const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + state.apiKey }, body: JSON.stringify(body), signal: ctl.signal });
       if (!resp.ok || !resp.body) {
         const data = await resp.json().catch(() => ({}));
-        throw new Error((data.error && data.error.message) || "Request failed (" + resp.status + ")");
+        throw new Error(plainError((data.error && data.error.message) || "Request failed") + " (code " + resp.status + ")");
       }
       const reader = resp.body.getReader(), decoder = new TextDecoder();
       let buffer = "", text = "";
@@ -5335,7 +5342,7 @@ m => m
         lines.forEach((line) => {
           if (line.indexOf("data:") !== 0) return;
           let j; try { j = JSON.parse(line.slice(5)); } catch (e) { return; }
-          if (j.error) throw new Error(j.error.message || "Model error");
+          if (j.error) throw new Error(plainError(j.error.message || "Model error"));
           const d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
           if (!d) return;
           clearTimeout(alarm);
@@ -5349,7 +5356,7 @@ m => m
   function holoProblem(e) {
     if (e.name === "AbortError") return "The free models are busy. Try again.";
     if (/ZDR|data policy|guardrail/i.test(e.message)) return "Your OpenRouter privacy setting (ZDR) blocks these models. Change it at openrouter.ai/settings/privacy";
-    return e.message;
+    return plainError(e.message);
   }
   async function holoDesign(idea, at) {
     const strip = (t) => t.replace(/^((a|an|the|one|some|my|3d|3-d|real|realistic|pair of)\s+|(prototype|model|hologram|design)\s+(of\s+)?)+/i, "").trim();
@@ -5435,6 +5442,7 @@ m => m
   el("cam").addEventListener("pointerdown", (e) => {
     if (!holoOn || e.target.closest("button, input, form, #camText")) return;
     const p = { x: e.clientX, y: e.clientY };
+    lastPoint = { x: p.x, y: p.y, at: performance.now() };
     if (holoExplore(p)) return;
     const o = objectAt(p);
     if (o) holoSel = o;
@@ -5450,17 +5458,58 @@ m => m
   ["pointerup", "pointercancel"].forEach((t) => el("cam").addEventListener(t, () => { touch = null; }));
 
   /* Voice and typed commands. Returns false for ordinary questions, so Power answers those. */
+  let lastPoint = null; // where your finger last was, by hand or touch, for "here"
+  const clampSpot = (x, y) => ({ x: Math.max(60, Math.min(holoCanvas.clientWidth - 60, x)), y: Math.max(110, Math.min(holoCanvas.clientHeight - 210, y)) });
+  const findObject = (name) => holoObjs.slice().reverse().find((o) => o.name.toLowerCase().indexOf(name) >= 0 || name.indexOf(o.name.toLowerCase()) >= 0);
+  const SPOT_WORDS = "top left|top right|bottom left|bottom right|upper left|upper right|lower left|lower right|left|right|top|bottom|center|centre|middle|up|down|here|there|my hand|my finger";
+  const SPOT_RE = "(?:(?:on|to|at|in|into)\\s+)?(?:(?:the|my)\\s+)?(" + SPOT_WORDS + ")(?:\\s+(?:side|corner|of (?:the )?screen))?";
+  function spotFor(word) {
+    if (/here|there|hand|finger/.test(word)) {
+      if (lastPoint && performance.now() - lastPoint.at < 8000) return clampSpot(lastPoint.x, lastPoint.y);
+      return clampSpot(holoCanvas.clientWidth / 2, holoCanvas.clientHeight * 0.4);
+    }
+    const x = /left/.test(word) ? 0.24 : /right/.test(word) ? 0.76 : 0.5;
+    const y = /top|upper|up/.test(word) ? 0.2 : /bottom|lower|down/.test(word) ? 0.62 : 0.4;
+    return { x: holoCanvas.clientWidth * x, y: holoCanvas.clientHeight * y };
+  }
+  function splitPlace(phrase) { // "a lamp next to the table" -> what, and where
+    const near = phrase.match(/^(.*?)\s*\b(above|over|below|under|beside|near|next to|(?:to the )?left of|(?:to the )?right of|on top of|on)\s+(?:the |my |that )?(.+)$/);
+    const base = near && findObject(near[3]);
+    if (base) {
+      const how = near[2], step = base.s * 0.95;
+      let x = base.x, y = base.y;
+      if (/above|over|top|^on$/.test(how)) y -= step * 0.8;
+      else if (/below|under/.test(how)) y += step * 0.8;
+      else if (/left/.test(how)) x -= step;
+      else x += /right/.test(how) || base.x + step < holoCanvas.clientWidth - 60 ? step : -step;
+      return { what: near[1], at: clampSpot(x, y) };
+    }
+    const end = phrase.match(new RegExp("^(.*?)\\s*\\b" + SPOT_RE + "$"));
+    return end ? { what: end[1], at: spotFor(end[2]) } : { what: phrase, at: null };
+  }
+  function voicePlace(t) {
+    const lead = t.match(new RegExp("^" + SPOT_RE + "[, ]+((?:add|put|place|create|make|keep)\\b.+)$"));
+    if (lead) t = lead[2] + " " + lead[1]; // "on the left add a car"
+    const m = t.match(/^(create|make|build|design|generate|imagine|place|put|add|ad|keep|move)(?: me)?\s+(.+)$/);
+    if (!m) return false;
+    const verb = m[1] === "ad" ? "add" : m[1];
+    if (!holoOn && /^(place|put|add|keep|move)$/.test(verb)) return false;
+    if (/^(it |this |that )?(bigger|smaller)$/.test(m[2])) return false;
+    const items = m[2].split(/\s+(?:and|then)\s+(?:(?:add|put|place) )?(?=(?:a|an|another|one)\b)/);
+    let done = false;
+    items.forEach((item) => {
+      const p = splitPlace(item);
+      const what = p.what.trim();
+      const old = /^(it|this|that)$/.test(what) || !what ? holoSel : /^(the|my) /.test(what) || verb === "move" ? findObject(what.replace(/^(the|my|a|an) /, "")) : null;
+      if (old && p.at) { Object.assign(old, p.at); holoSel = old; camSay("Placed " + old.name); done = true; }
+      else if (what && !/^(it|this|that)\b/.test(what) && verb !== "move") { holoSet(true); holoDesign(what, p.at); done = true; }
+    });
+    return done;
+  }
   function holoCommand(text) {
     const t = text.trim().toLowerCase().replace(/[.!?]+$/, "").replace(/^(hey |ok )?power[, ]+/, "").replace(/^(please |can you |could you )+/, "");
     if (/^(scan|copy)( (it|this|that|the object))?$|prototype( of)?( (it|this|that))?$/.test(t)) { holoScan(); return true; }
-    const WHERE = "(?:\\s+(?:(?:on|to|at|in)\\s+(?:the\\s+)?)?(left|right|top|bottom|center|middle|up|down|here)(?:\\s+side)?)";
-    const move = t.match(new RegExp("^(?:place|put|move|keep)(?: it| this| that)?" + WHERE + "$"));
-    if (move && holoOn && holoSel) { Object.assign(holoSel, holoSpot(move[1])); camSay("Placed " + holoSel.name); return true; }
-    const make = t.match(new RegExp("^(create|make|build|design|generate|imagine|place|put|add)(?: me)?\\s+(?!it\\b|this\\b|that\\b)(.+?)" + WHERE + "?$"));
-    if (make && (holoOn || !/^(place|put|add)$/.test(make[1]))) {
-      const at = make[3] ? holoSpot(make[3]) : null;
-      holoSet(true); holoDesign(make[2], at); return true;
-    }
+    if (voicePlace(t)) return true;
     if (!holoOn) return false;
     const o = holoSel, is = (re) => re.test(t);
     if (is(/^(delete|remove|clear) (all|everything)$/)) { holoObjs = []; holoSel = null; grab = two = null; camSay("Cleared"); return true; }
