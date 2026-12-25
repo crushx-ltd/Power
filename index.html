@@ -5101,22 +5101,27 @@ m => m
   function holoGestures(now) {
     if (airOn) { grab = two = null; hold = { key: "", since: now, done: false }; airGesture(now); return; }
     if (starkGestures(now)) { grab = two = null; return; }
+    const mark = picked();
+    if (mark && mark.screen) { hctx.strokeStyle = "#FFD166"; hctx.lineWidth = 2; hctx.beginPath(); hctx.arc(mark.screen.x, mark.screen.y, 22, 0, Math.PI * 2); hctx.stroke(); }
     const pinching = hands.filter((h) => h.pinch);
     if (pinching.length === 2 && holoSel) { // two pinches: resize and twist
       const a = pinching[0].at, b = pinching[1].at;
       const d = dist(a, b) || 1, ang = Math.atan2(b.y - a.y, b.x - a.x);
-      if (!two) two = { d: d, ang: ang, s: holoSel.s, rz: holoSel.rz };
-      holoSel.s = Math.max(40, Math.min(holoCanvas.clientWidth, two.s * d / two.d));
+      const part = picked();
+      if (!two) two = { d: d, ang: ang, s: holoSel.s, rz: holoSel.rz, size: part && part.size.slice() };
+      if (part && two.size) stretch(part, two.size, d / two.d);
+      else holoSel.s = Math.max(40, Math.min(holoCanvas.clientWidth, two.s * d / two.d));
       let turnBy = ang - two.ang;
       turnBy = Math.atan2(Math.sin(turnBy), Math.cos(turnBy));
       holoSel.rz = two.rz + turnBy;
       grab = null;
-    } else if (pinching.length === 1) { // one pinch: move an object, or drag empty space to rotate
+    } else if (pinching.length === 1) { // one pinch: select or move an object
       two = null;
       const p = pinching[0].at;
       if (!grab) {
         if (holoExplore(p)) { grab = { o: null, last: p }; return; }
         const o = objectAt(p);
+        holoPick = null;
         if (o) holoSel = o;
         grab = { o: o || holoSel, move: !!o, last: p, at: now, speed: 0, travel: 0 };
       } else if (grab.o) {
@@ -5124,7 +5129,7 @@ m => m
         if (now > grab.at && (dx || dy)) { grab.speed = Math.hypot(dx, dy) / Math.max(16, now - grab.at); grab.travel += Math.hypot(dx, dy); grab.at = now; }
         else if (now - grab.at > 150) grab.speed = 0;
         if (grab.move) { grab.o.x += dx; grab.o.y += dy; }
-        else { grab.o.ry += dx * 0.012; grab.o.rx += dy * 0.012; grab.o.spin = false; }
+        
         grab.last = p;
       }
     } else { flickCheck(); grab = null; two = null; }
@@ -5759,7 +5764,8 @@ m => m
     { id: "groqKey", name: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", model: "openai/gpt-oss-120b", cap: 4000 },
     { id: "geminiKey", name: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent", native: true, model: "gemini-3.1-flash-lite", cap: 6000 }
   ];
-  const DEFAULT_KEYS = { geminiKey: "AQ.Ab8RN6LjWKW0TOUd7sr0N3-mv0YAE8jkUM9m5KEZv_1D-gWekw" };
+  const DEFAULT_KEYS = { geminiKey: "AQ.Ab8RN6J9UWgsSIYMOVzXWdrkt-0VgHaVND1ewCw8RAR8XMeUGw" };
+  if (lsGet("uac_keyVer", 0) !== 2) { lsSet("uac_geminiKey", ""); lsSet("uac_keyVer", 2); }
   const backupKey = (b) => lsGet("uac_" + b.id, "") || DEFAULT_KEYS[b.id] || "";
   const hasAI = () => !!(state.apiKey || BACKUPS.some(backupKey));
   BACKUPS.forEach((b) => { const i = el(b.id); i.value = backupKey(b); i.addEventListener("input", () => lsSet("uac_" + b.id, i.value.trim())); });
@@ -6000,21 +6006,32 @@ m => m
   }
 
   /* ----- Stark gestures: spread two palms to take apart, swipe to spin, flick to throw away ----- */
-  let sizeY = null;
+  let sizeY = null, twoAt = 0;
+  const picked = () => (holoPick && holoPick.o === holoSel && holoObjs.indexOf(holoSel) >= 0 && holoSel.openTo && !holoPick.part.hidden) ? holoPick.part : null;
+  function stretch(part, size, k) { part.size = size.map((n) => n * Math.max(0.3, Math.min(4, k))); }
+  function swipeDelete() {
+    const part = picked();
+    if (part) { holoHide(part, true); holoPick = null; camSay("Removed " + part.label + ". Say show all to restore."); return; }
+    const o = holoSel; lastRemoved = o; holoRemove(o); camSay("Deleted " + o.name + ". Say undo to restore.");
+  }
   function starkGestures(now) {
     const three = hands.length === 1 && !hands[0].pinch && [8, 12, 16, 20].filter((i) => dist(hands[0].pts[0], hands[0].pts[i]) > 1.12 * dist(hands[0].pts[0], hands[0].pts[i - 2])).length === 3;
-    if (three && holoSel) { // three fingers: move up = bigger, down = smaller
-      const y = hands[0].pts[9].y;
-      if (sizeY !== null) holoSel.s = Math.max(40, Math.min(holoCanvas.clientWidth, holoSel.s * Math.exp((sizeY - y) / 200)));
-      sizeY = y; palmTrack = null; hold = { key: "", since: now, done: false };
+    if (three && holoSel) { // three fingers: move the hand to rotate
+      const q = hands[0].pts[9];
+      if (sizeY !== null) { holoSel.ry += (q.x - sizeY.x) * 0.015; holoSel.rx += (q.y - sizeY.y) * 0.015; holoSel.spin = false; holoSel.vr = 0; }
+      else camSay("Rotating");
+      sizeY = { x: q.x, y: q.y }; palmTrack = null; hold = { key: "", since: now, done: false };
+      twoAt = now; // no accidental swipe while the hand opens again
       return true;
     }
     sizeY = null;
     const palms = hands.filter((h) => h.gesture === "Open_Palm");
-    if (palms.length === 2 && holoSel) {
-      const d = dist(palms[0].pts[9], palms[1].pts[9]);
-      if (!spread) spread = { d: d, from: holoSel.openTo };
-      holoSel.openTo = Math.max(0, Math.min(1, spread.from + (d - spread.d) / (holoCanvas.clientWidth * 0.3)));
+    if (palms.length === 2 && holoSel) { // two open hands: apart = bigger, together = smaller
+      const d = dist(palms[0].pts[9], palms[1].pts[9]) || 1, part = picked(), target = part || holoSel;
+      if (!spread || spread.target !== target) spread = { target: target, d: d, size: part ? part.size.slice() : holoSel.s };
+      if (part) stretch(part, spread.size, d / spread.d);
+      else holoSel.s = Math.max(40, Math.min(holoCanvas.clientWidth, spread.size * d / spread.d));
+      twoAt = now;
       hctx.strokeStyle = "rgba(90,220,255,.7)"; hctx.lineWidth = 1.5; hctx.setLineDash([6, 6]);
       hctx.beginPath(); hctx.moveTo(palms[0].pts[9].x, palms[0].pts[9].y); hctx.lineTo(palms[1].pts[9].x, palms[1].pts[9].y); hctx.stroke(); hctx.setLineDash([]);
       hold = { key: "Open_Palm", since: now, seen: now, done: true };
@@ -6027,8 +6044,8 @@ m => m
       if (palmTrack && now > palmTrack.at) {
         const vx = (p.x - palmTrack.x) / (now - palmTrack.at), vy = (p.y - palmTrack.y) / (now - palmTrack.at), fast = Math.max(Math.abs(vx), Math.abs(vy));
         if (fast > 0.25) hold = { key: "Open_Palm", since: now, seen: now, done: false };
-        if (fast > 0.6 && holoSel && now - (palmTrack.swiped || 0) > 600) {
-          if (Math.abs(vx) > Math.abs(vy)) { holoSel.vr = Math.sign(vx) * 0.014; holoSel.spin = false; camSay("Swipe: turn"); }
+        if (fast > 0.8 && holoSel && now - (palmTrack.swiped || 0) > 900 && now - twoAt > 800) {
+          if (Math.abs(vx) > Math.abs(vy)) swipeDelete();
           else { holoSel.openTo = vy < 0 ? 1 : 0; camSay(vy < 0 ? "Swipe up: open" : "Swipe down: close"); }
           palmTrack.swiped = now;
         }
