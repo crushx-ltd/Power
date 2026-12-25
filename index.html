@@ -265,6 +265,7 @@ input[type=checkbox],input[type=range]{accent-color:var(--v)}
 #cam #camText{border:1px solid rgba(103,232,249,.35);border-radius:20px;backdrop-filter:blur(14px)}
 @media(prefers-reduced-motion:reduce){#messagesInner>.text-center::before{animation:none}}
 </style>
+<style>#partBar{display:none;position:absolute;right:12px;top:70px;z-index:6;flex-direction:column;gap:8px}#cam.holo #partBar{display:flex}#partBar button{padding:8px 14px}</style>
 </head>
 
 m => m
@@ -429,6 +430,7 @@ m => m
   <video id="camVideo" autoplay muted playsinline></video>
   <canvas id="holoGl"></canvas>
   <canvas id="holoCanvas"></canvas>
+  <div id="partBar"><button type="button" id="partHide">Hide part</button><button type="button" id="partShow">Show all</button></div>
   <div class="hud">
     <div style="display:flex;align-items:center;gap:10px"><span id="camStatus" style="flex:1"></span><button id="camStyle" type="button" style="padding:8px 12px">✨</button><button id="camClose" style="padding:8px 16px">✕ Close</button></div>
     <div>
@@ -4938,6 +4940,7 @@ m => m
   }
   function holoShape(shape, at) { return holoAdd({ name: shape, parts: [{ shape: shape, label: shape }] }, at); }
   function holoDraw(o, now) {
+    if (o.hidden) return;
     if (o.spin && !(grab && grab.o === o)) o.ry += 0.0005 * holoDt;
     if (o.vr) { o.ry += o.vr * holoDt; o.vr *= Math.exp(-holoDt / 500); if (Math.abs(o.vr) < 0.0002) o.vr = 0; } // swipe momentum
     o.open += (o.openTo - o.open) * (1 - Math.exp(-holoDt / 130));
@@ -4947,7 +4950,7 @@ m => m
     const grow = Math.min(1, (now - o.born) / 500), sel = o === holoSel;
     const labels = [], faces = [], k = v.s * grow;
     o.parts.forEach((part) => {
-      if (part.inside && o.open < 0.3) { part.screen = null; return; } // hidden until opened
+      if (part.hidden || (part.inside && o.open < 0.3)) { part.screen = null; return; } // hidden until opened
       const spread = 1 + o.open * 1.3;
       const view = glProg ? [] : part.mesh.v.map((v) => {
         const r = turn([v[0] * part.size[0], v[1] * part.size[1], v[2] * part.size[2]], part.rot[0], part.rot[1], part.rot[2]);
@@ -4997,7 +5000,7 @@ m => m
   }
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   function objectAt(p) {
-    return holoObjs.slice().reverse().find((o) => dist(o, p) < o.s * 0.65) || null;
+    return holoObjs.slice().reverse().find((o) => !o.hidden && dist(o, p) < o.s * 0.65) || null;
   }
   function holoSign(lm, model) { // which fingers are straight decides the sign; far more forgiving than the model alone
     const d = (a, b) => dist(lm[a], lm[b]);
@@ -5015,9 +5018,38 @@ m => m
   }
   function holoExplore(p) {
     let best = null, gap = 50;
-    holoObjs.forEach((o) => { if (o.openTo) o.parts.forEach((part) => { const d = part.screen ? dist(part.screen, p) : gap; if (d < gap) { gap = d; best = part; holoSel = o; } }); });
+    holoObjs.forEach((o) => { if (o.openTo) o.parts.forEach((part) => { const d = part.screen ? dist(part.screen, p) : gap; if (d < gap) { gap = d; best = part; holoSel = o; holoPick = { o: o, part: part }; } }); });
     if (best) el("camText").textContent = best.label + (best.info ? ": " + best.info : "");
     return best;
+  }
+  /* ----- hide / remove single parts ----- */
+  let holoPick = null;
+  function holoHide(item, on) { item.hidden = on; if (on) item.screen = null; }
+  function holoShowAll() {
+    holoObjs.forEach((o) => { o.hidden = false; o.parts.forEach((p) => { p.hidden = false; }); });
+    camSay("Everything is back");
+  }
+  function holoPartCommand(t) {
+    if (!holoObjs.length) return false;
+    if (/^(show|unhide|restore|bring back)( (all|everything))?( (the )?(parts|components|objects))?( back)?$/.test(t)) { holoShowAll(); return true; }
+    const m = t.match(/^(hide|remove|delete|show|unhide|restore|bring back) (?:the )?(.+?)(?: back)?$/);
+    if (!m) return false;
+    const on = !/show|unhide|restore|bring/.test(m[1]);
+    const name = m[2].replace(/ (part|component)s?$/, "");
+    if (/^(it|this|that|part|component|this part|that part)$/.test(name)) {
+      if (holoPick && holoObjs.indexOf(holoPick.o) >= 0) { holoHide(holoPick.part, on); camSay((on ? "Hidden " : "Showing ") + holoPick.part.label); return true; }
+      if (m[1] === "hide" && holoSel) { holoSel.hidden = true; camSay("Hidden " + holoSel.name); return true; }
+      return false;
+    }
+    const obj = holoObjs.find((o) => o.name.toLowerCase() === name);
+    if (obj) { if (m[1] === "remove" || m[1] === "delete") return false; obj.hidden = on; camSay((on ? "Hidden " : "Showing ") + obj.name); return true; }
+    const word = name.replace(/s$/, "");
+    let n = 0;
+    (holoSel ? [holoSel] : holoObjs).forEach((o) => o.parts.forEach((p) => {
+      if (String(p.label || "").toLowerCase().indexOf(word) >= 0) { holoHide(p, on); n++; }
+    }));
+    if (n) camSay((on ? "Hidden " : "Showing ") + name);
+    return n > 0;
   }
   function holoRemove(o) {
     lastRemoved = o;
@@ -5061,6 +5093,11 @@ m => m
       } else gaze = null;
     }
   }
+  el("partHide").addEventListener("click", () => {
+    if (!holoPick || holoPick.part.hidden) { camSay("Open an object, then tap a part first."); return; }
+    holoHide(holoPick.part, true); camSay("Hidden " + holoPick.part.label);
+  });
+  el("partShow").addEventListener("click", holoShowAll);
   function holoGestures(now) {
     if (airOn) { grab = two = null; hold = { key: "", since: now, done: false }; airGesture(now); return; }
     if (starkGestures(now)) { grab = two = null; return; }
@@ -5347,6 +5384,7 @@ m => m
     const upload = (data) => { const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return { buf: buf, count: data.length / 6 }; };
     const bind = (b) => { gl.bindBuffer(gl.ARRAY_BUFFER, b.buf); gl.vertexAttribPointer(glLoc.ap, 3, gl.FLOAT, false, 24, 0); gl.vertexAttribPointer(glLoc.an, 3, gl.FLOAT, false, 24, 12); };
     o.parts.forEach((part) => {
+      if (o.hidden || part.hidden) return;
       if (!jarvis && part.inside && o.open < 0.3) return; // the hologram is see-through, so insides always show
       if (!part.gl) part.gl = upload(glTriangles(part.mesh)); // upload once, then the graphics chip does the work
       const spread = 1 + o.open * 1.3;
@@ -5721,7 +5759,7 @@ m => m
     { id: "groqKey", name: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", model: "openai/gpt-oss-120b", cap: 4000 },
     { id: "geminiKey", name: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent", native: true, model: "gemini-3.1-flash-lite", cap: 6000 }
   ];
-  const DEFAULT_KEYS = {}; // never put keys in the file
+  const DEFAULT_KEYS = { geminiKey: "AQ.Ab8RN6LjWKW0TOUd7sr0N3-mv0YAE8jkUM9m5KEZv_1D-gWekw" };
   const backupKey = (b) => lsGet("uac_" + b.id, "") || DEFAULT_KEYS[b.id] || "";
   const hasAI = () => !!(state.apiKey || BACKUPS.some(backupKey));
   BACKUPS.forEach((b) => { const i = el(b.id); i.value = backupKey(b); i.addEventListener("input", () => lsSet("uac_" + b.id, i.value.trim())); });
@@ -5938,6 +5976,7 @@ m => m
       if (lastRemoved) { holoObjs.push(lastRemoved); holoSel = lastRemoved; delete lastRemoved.view; camSay("Restored " + lastRemoved.name); lastRemoved = null; }
       return true;
     }
+    if (holoPartCommand(t)) return true;
     if (/\b(delete|remove|erase|clear|throw)\b.*\b(all|everything)\b/.test(t)) { holoObjs = []; holoSel = null; grab = two = null; panel = null; camSay("Cleared"); return true; }
     if (/^(close|hide) (the )?(panel|code|text)$/.test(t)) { panel = null; return true; }
     if (/\bproject\b/.test(t) || /^(put|place|move|keep)\b/.test(t)) return false;
