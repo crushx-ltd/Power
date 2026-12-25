@@ -406,10 +406,11 @@ m => m
 #camStatus{font-size:13px;color:#A5F3FC;text-shadow:0 1px 4px #000}
 #camText{max-height:32vh;overflow:auto;background:rgba(8,15,35,.75);border-left:2px solid #67E8F9;border-radius:8px;padding:10px 12px;font-size:15px;line-height:1.45;white-space:pre-wrap;margin-bottom:8px}
 #camText:empty{display:none}
-#holoCanvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#holoGl,#holoCanvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #cam .hud{background:linear-gradient(rgba(0,0,0,.45),transparent 18%,transparent 68%,rgba(0,0,0,.6))}
 #camStatus:not(:empty){background:rgba(8,15,35,.6);border-radius:999px;padding:8px 14px}
 #camTools{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#cam button,#cam #camText{backdrop-filter:none}
 #camScan{display:none}
 #cam.holo #camScan{display:block}
 #cam.holo #camLook{display:none}
@@ -419,6 +420,7 @@ m => m
 </style>
 <div id="cam">
   <video id="camVideo" autoplay muted playsinline></video>
+  <canvas id="holoGl"></canvas>
   <canvas id="holoCanvas"></canvas>
   <div class="hud">
     <div style="display:flex;align-items:center;gap:10px"><span id="camStatus" style="flex:1"></span><button id="camClose" style="padding:8px 16px">✕ Close</button></div>
@@ -4744,7 +4746,7 @@ m => m
   const VISION_CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
   const MODEL_CDN = "https://storage.googleapis.com/mediapipe-models/";
   const holoCanvas = el("holoCanvas"), hctx = holoCanvas.getContext("2d");
-  let holoOn = false, holoRaf = 0, trackers = null, trackersLoading = null, holoFrame = 0, holoVideoTime = -1, holoLast = 0;
+  let holoOn = false, holoRaf = 0, trackers = null, trackersLoading = null, holoFrame = 0, holoVideoTime = -1, holoNext = 0, holoDt = 16, holoPrev = 0;
   let holoObjs = [], holoSel = null, hands = [], body = null, gaze = null, gazeHit = null, gazeSince = 0;
   let grab = null, two = null, hold = { key: "", since: 0, done: false }, shapeTurn = 0;
 
@@ -4762,7 +4764,6 @@ m => m
       trackers = { hand: hand, face: null, pose: null };
       // eyes and body load afterwards so hands work as early as possible
       make(V.FaceLandmarker, "face_landmarker/face_landmarker/float16/1/face_landmarker.task", { outputFaceBlendshapes: true }).then((t) => { trackers.face = t; }).catch(console.warn);
-      make(V.PoseLandmarker, "pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task", {}).then((t) => { trackers.pose = t; }).catch(console.warn);
       return trackers;
     })().catch((e) => { trackersLoading = null; throw e; });
     return trackersLoading;
@@ -4849,7 +4850,7 @@ m => m
       }
       return {
       label: String(p.label || p.shape || "part").slice(0, 24), info: String(p.info || "").slice(0, 120),
-      inside: /battery|circuit|inner|internal|motor|chip/i.test(p.label || ""), mesh: mesh, size: vec(size, 1, 0.02, 4), pos: vec(pos, 0, -3, 3),
+      inside: /battery|circuit|inner|internal|motor|chip/i.test(p.label || ""), mat: holoMaterial(p.label || p.shape || "", p.material), mesh: mesh, size: vec(size, 1, 0.02, 4), pos: vec(pos, 0, -3, 3),
       rot: vec(p.rot, 0, -360, 360).map((d) => d * Math.PI / 180),
       color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : "#67e8f9"
       };
@@ -4875,20 +4876,23 @@ m => m
   }
   function holoShape(shape, at) { return holoAdd({ name: shape, parts: [{ shape: shape, label: shape }] }, at); }
   function holoDraw(o, now) {
-    if (o.spin && !(grab && grab.o === o)) o.ry += 0.008;
-    o.open += (o.openTo - o.open) * 0.12;
+    if (o.spin && !(grab && grab.o === o)) o.ry += 0.0005 * holoDt;
+    o.open += (o.openTo - o.open) * (1 - Math.exp(-holoDt / 130));
+    const ease = 1 - Math.exp(-holoDt / 55);
+    const v = o.view || (o.view = { x: o.x, y: o.y, s: o.s, rx: o.rx, ry: o.ry, rz: o.rz });
+    ["x", "y", "s", "rx", "ry", "rz"].forEach((n) => { v[n] += (o[n] - v[n]) * ease; });
     const grow = Math.min(1, (now - o.born) / 500), sel = o === holoSel;
-    const labels = [], faces = [], k = o.s * grow;
+    const labels = [], faces = [], k = v.s * grow;
     o.parts.forEach((part) => {
       if (part.inside && o.open < 0.3) { part.screen = null; return; } // hidden until opened
       const spread = 1 + o.open * 1.3;
-      const view = part.mesh.v.map((v) => {
+      const view = glProg ? [] : part.mesh.v.map((v) => {
         const r = turn([v[0] * part.size[0], v[1] * part.size[1], v[2] * part.size[2]], part.rot[0], part.rot[1], part.rot[2]);
-        return turn([r[0] + part.pos[0] * spread, r[1] + part.pos[1] * spread, r[2] + part.pos[2] * spread], o.rx, o.ry, o.rz);
+        return turn([r[0] + part.pos[0] * spread, r[1] + part.pos[1] * spread, r[2] + part.pos[2] * spread], v.rx, v.ry, v.rz);
       });
-      const pts = view.map((q) => { const d = 2.6 / (2.6 + q[2]); return [o.x + q[0] * k * d, o.y - q[1] * k * d]; });
+      const pts = view.map((q) => { const d = 2.6 / (2.6 + q[2]); return [v.x + q[0] * k * d, v.y - q[1] * k * d]; });
       const rgb = [1, 3, 5].map((i) => parseInt(part.color.slice(i, i + 2), 16));
-      part.mesh.f.forEach((face) => {
+      if (!glProg) part.mesh.f.forEach((face) => { // drawn here only when the phone has no WebGL
         const a = view[face[0]], b = view[face[Math.floor(face.length / 3)]], c = view[face[Math.floor(face.length * 2 / 3)]];
         let n = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])];
         const len = Math.hypot(n[0], n[1], n[2]);
@@ -4898,10 +4902,11 @@ m => m
         faces.push({ z: face.reduce((t, i) => t + view[i][2], 0) / face.length, pts: face.map((i) => pts[i]), flat: part.mesh.flat,
           color: "rgba(" + rgb.map((x) => Math.round(Math.min(255, x * light + shine))).join(",") + "," + (part.mesh.flat ? 0.35 : 0.94) + ")", edge: part.color });
       });
-      const q = turn(part.pos.map((n) => n * spread), o.rx, o.ry, o.rz), d = 2.6 / (2.6 + q[2]);
-      part.screen = { x: o.x + q[0] * k * d, y: o.y - q[1] * k * d };
+      const q = turn(part.pos.map((n) => n * spread), v.rx, v.ry, v.rz), d = 2.6 / (2.6 + q[2]);
+      part.screen = { x: v.x + q[0] * k * d, y: v.y - q[1] * k * d };
       if (o.open > 0.5 && !labels.some((l) => l[0] === part.label)) labels.push([part.label, part.screen]);
     });
+    if (glProg) glDraw(o, { x: v.x, y: v.y, s: k, rx: v.rx, ry: v.ry, rz: v.rz }, holoCanvas.clientWidth, holoCanvas.clientHeight);
     faces.sort((a, b) => b.z - a.z); // far faces first
     faces.forEach((face) => {
       hctx.beginPath();
@@ -4917,8 +4922,8 @@ m => m
     hctx.lineWidth = 1.5;
     if (sel) {
       hctx.strokeStyle = "rgba(103,232,249,.7)";
-      hctx.beginPath(); hctx.ellipse(o.x, o.y + o.s * 0.68, o.s * 0.5, o.s * 0.1, 0, 0, 2 * Math.PI); hctx.stroke();
-      hctx.fillStyle = "#A5F3FC"; hctx.fillText(o.name.toUpperCase(), o.x, o.y + o.s * 0.68 + o.s * 0.1 + 16);
+      hctx.beginPath(); hctx.ellipse(v.x, v.y + v.s * 0.68, v.s * 0.5, v.s * 0.1, 0, 0, 2 * Math.PI); hctx.stroke();
+      hctx.fillStyle = "#A5F3FC"; hctx.fillText(o.name.toUpperCase(), v.x, v.y + v.s * 0.68 + v.s * 0.1 + 16);
     }
   }
 
@@ -4958,20 +4963,26 @@ m => m
     grab = two = null;
   }
   function holoTrack(now) {
-    if (!trackers || !camVideo.videoWidth || camVideo.currentTime === holoVideoTime || now - holoLast < 40) return;
-    holoLast = now;
+    if (!trackers || !camVideo.videoWidth || camVideo.currentTime === holoVideoTime || now < holoNext) return;
     holoVideoTime = camVideo.currentTime;
     holoFrame++;
+    const began = performance.now();
     const r = trackers.hand.recognizeForVideo(camVideo, now);
+    holoNext = now + Math.max(33, (performance.now() - began) * 2.5); // slow phone: track less, keep drawing smooth
     hands = (r.landmarks || []).map((lm, i) => {
-      const pts = lm.map(toScreen), thumb = pts[4], index = pts[8], palm = dist(pts[0], pts[9]) || 1;
+      const before = hands[i] && hands[i].pts;
+      const pts = lm.map(toScreen).map((p, j) => { // steady a shaky hand, but follow fast moves at once
+        if (!before) return p;
+        const a = Math.max(0.35, Math.min(1, dist(p, before[j]) / 45));
+        return { x: before[j].x + (p.x - before[j].x) * a, y: before[j].y + (p.y - before[j].y) * a };
+      }), thumb = pts[4], index = pts[8], palm = dist(pts[0], pts[9]) || 1;
       const was = hands[i] && hands[i].pinch;
       // a pinch needs the index finger reaching out, so a fist is not mistaken for one
       const pinch = dist(thumb, index) / palm < (was ? 0.65 : 0.45) && dist(pts[0], index) / palm > (was ? 0.95 : 1.2);
       return { pts: pts, at: { x: (thumb.x + index.x) / 2, y: (thumb.y + index.y) / 2 }, pinch: pinch,
         gesture: pinch ? "Pinch" : holoSign(pts, (r.gestures && r.gestures[i] && r.gestures[i][0] && r.gestures[i][0].categoryName) || "None") };
     });
-    if (trackers.face && holoFrame % 5 === 0) {
+    if (trackers.face && !(r.landmarks || []).length && holoObjs.length > 1 && holoFrame % 6 === 0) {
       const f = trackers.face.detectForVideo(camVideo, now);
       const lm = f.faceLandmarks && f.faceLandmarks[0];
       if (lm && camSide === "user") {
@@ -4984,11 +4995,6 @@ m => m
         const tx = W / 2 + (nose.x - W / 2) * 1.6 - gx * W * 0.6, ty = H * 0.4 + (nose.y - H * 0.4) * 1.6 + gy * H * 0.6;
         gaze = gaze ? { x: gaze.x * 0.7 + tx * 0.3, y: gaze.y * 0.7 + ty * 0.3 } : { x: tx, y: ty };
       } else gaze = null;
-    }
-    if (trackers.pose && holoFrame % 10 === 1) {
-      const p = trackers.pose.detectForVideo(camVideo, now);
-      const lm = p.landmarks && p.landmarks[0];
-      body = lm ? lm.map((q) => Object.assign(toScreen(q), { seen: q.visibility == null || q.visibility > 0.5 })) : null;
     }
   }
   function holoGestures(now) {
@@ -5060,8 +5066,10 @@ m => m
   }
   function holoLoop() {
     if (!holoOn) return;
-    const now = performance.now(), W = holoCanvas.clientWidth, H = holoCanvas.clientHeight, r = Math.min(1.5, window.devicePixelRatio || 1);
-    if (holoCanvas.width !== Math.round(W * r) || holoCanvas.height !== Math.round(H * r)) { holoCanvas.width = Math.round(W * r); holoCanvas.height = Math.round(H * r); }
+    const now = performance.now(), W = holoCanvas.clientWidth, H = holoCanvas.clientHeight, r = Math.min(2, window.devicePixelRatio || 1);
+    holoDt = Math.min(50, now - (holoPrev || now - 16)); holoPrev = now;
+    if (holoCanvas.width !== Math.round(W * r) || holoCanvas.height !== Math.round(H * r)) { holoCanvas.width = Math.round(W * r); holoCanvas.height = Math.round(H * r); holoGlCanvas.width = holoCanvas.width; holoGlCanvas.height = holoCanvas.height; }
+    if (glInit()) { gl.viewport(0, 0, holoGlCanvas.width, holoGlCanvas.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
     hctx.setTransform(r, 0, 0, r, 0, 0);
     hctx.clearRect(0, 0, W, H);
     try { holoTrack(now); holoGestures(now); } catch (e) { console.warn("Tracking", e); }
@@ -5076,7 +5084,7 @@ m => m
     el("camHolo").classList.toggle("on", on);
     cancelAnimationFrame(holoRaf);
     hands = []; body = gaze = grab = two = null;
-    if (!on) { hctx.clearRect(0, 0, holoCanvas.width, holoCanvas.height); return; }
+    if (!on) { hctx.clearRect(0, 0, holoCanvas.width, holoCanvas.height); if (gl) gl.clear(gl.COLOR_BUFFER_BIT); return; }
     camSetLive(false);
     el("camText").textContent = "";
     holoLoop();
@@ -5155,6 +5163,113 @@ m => m
   const HOLO_ALIAS = { "mp3 player": "music player", mp3: "music player", ipod: "music player",  buds: "earbuds", "ear buds": "earbuds", earbud: "earbuds", airpods: "earbuds", "air pods": "earbuds", "wireless earbuds": "earbuds", "tws earbuds": "earbuds",
     mobile: "phone", smartphone: "phone", "mobile phone": "phone", smartwatch: "watch", "smart watch": "watch", headphone: "headphones", headset: "headphones", cup: "mug", "coffee mug": "mug", "water bottle": "bottle" };
 
+  /* ----- GPU renderer: smooth surfaces, real materials, correct overlap ----- */
+  const holoGlCanvas = el("holoGl");
+  const gl = holoGlCanvas.getContext("webgl", { alpha: true, antialias: true });
+  let glProg = null, glLoc = {};
+  function glInit() {
+    if (!gl || glProg) return !!glProg;
+    const make = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+    const p = gl.createProgram();
+    gl.attachShader(p, make(gl.VERTEX_SHADER,
+      "attribute vec3 ap, an; uniform vec3 size, pos; uniform mat3 part, obj; uniform vec2 centre, view; uniform float k; varying vec3 n;" +
+      "void main(){ vec3 q = obj * (part * (ap * size) + pos); float w = (2.6 + q.z) / 2.6; n = obj * (part * (an / size));" +
+      " gl_Position = vec4((centre.x * w + q.x * k) / view.x * 2.0 - w, w - (centre.y * w - q.y * k) / view.y * 2.0, q.z * 0.15 * w, w); }"));
+    gl.attachShader(p, make(gl.FRAGMENT_SHADER,
+      "precision mediump float; uniform vec3 color; uniform float metal, gloss, glow; varying vec3 n;" +
+      "void main(){ vec3 N = normalize(n); if (N.z > 0.0) N = -N; vec3 L = normalize(vec3(-0.45, 0.6, -0.65)); vec3 V = vec3(0.0, 0.0, -1.0);" +
+      " float key = max(dot(N, L), 0.0), fill = max(dot(N, normalize(vec3(0.7, -0.1, -0.7))), 0.0);" +
+      " float spec = pow(max(dot(N, normalize(L + V)), 0.0), mix(12.0, 90.0, gloss)) * mix(0.08, 0.7, gloss);" +
+      " vec3 c = color * (0.32 + 0.1 * N.y + 0.62 * key + 0.22 * fill);" +
+      " vec3 R = reflect(-V, N); float sky = smoothstep(-0.35, 0.75, R.y) + 0.35 * smoothstep(0.8, 0.98, abs(R.x));" +
+      " c = mix(c, color * (0.35 + 0.85 * sky) + 0.08 * key, metal);" +
+      " c += spec * mix(vec3(1.0), color, metal) + pow(1.0 - abs(N.z), 3.0) * 0.18 * gloss;" +
+      " gl_FragColor = vec4(mix(c, color * 1.15, glow), 1.0); }"));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { console.warn(gl.getProgramInfoLog(p)); return false; }
+    glProg = p;
+    gl.useProgram(p);
+    ["size", "pos", "part", "obj", "centre", "view", "k", "color", "metal", "gloss", "glow"].forEach((n) => { glLoc[n] = gl.getUniformLocation(p, n); });
+    glLoc.ap = gl.getAttribLocation(p, "ap"); glLoc.an = gl.getAttribLocation(p, "an");
+    gl.enableVertexAttribArray(glLoc.ap); gl.enableVertexAttribArray(glLoc.an);
+    gl.enable(gl.DEPTH_TEST);
+    return true;
+  }
+  function glTriangles(mesh) { // round surfaces get blended normals, sharp edges stay sharp
+    const v = mesh.v;
+    const normals = mesh.f.map((face) => { // Newell's method copes with collapsed corners
+      const n = [0, 0, 0];
+      face.forEach((i, at) => { const a = v[i], b = v[face[(at + 1) % face.length]]; n[0] += (a[1] - b[1]) * (a[2] + b[2]); n[1] += (a[2] - b[2]) * (a[0] + b[0]); n[2] += (a[0] - b[0]) * (a[1] + b[1]); });
+      const len = Math.hypot(n[0], n[1], n[2]);
+      return len ? n.map((x) => x / len) : null;
+    });
+    const key = (i) => v[i].map((x) => Math.round(x * 500)).join(",");
+    const touching = new Map();
+    mesh.f.forEach((face, fi) => face.forEach((i) => { const id = key(i); if (!touching.has(id)) touching.set(id, []); if (normals[fi]) touching.get(id).push(normals[fi]); }));
+    const data = [];
+    mesh.f.forEach((face, fi) => {
+      const own = normals[fi];
+      if (!own) return;
+      const corner = (i) => {
+        const sum = [0, 0, 0];
+        touching.get(key(i)).forEach((n) => { const d = n[0] * own[0] + n[1] * own[1] + n[2] * own[2]; if (Math.abs(d) > 0.66) for (let j = 0; j < 3; j++) sum[j] += d < 0 ? -n[j] : n[j]; });
+        data.push(v[i][0], v[i][1], v[i][2], sum[0], sum[1], sum[2]);
+      };
+      for (let t = 1; t < face.length - 1; t++) { corner(face[0]); corner(face[t]); corner(face[t + 1]); }
+    });
+    return new Float32Array(data);
+  }
+  const rotation = (rx, ry, rz) => new Float32Array([].concat(turn([1, 0, 0], rx, ry, rz), turn([0, 1, 0], rx, ry, rz), turn([0, 0, 1], rx, ry, rz)));
+  function holoMaterial(label, asked) {
+    const t = (String(asked || "") + " " + label).toLowerCase();
+    return {
+      metal: /metal|gold|silver|chrome|steel|alumin|hinge|contact|crown|frame|hub|jack|button/.test(t) && !/matte|plastic|rubber/.test(t) ? 1 : 0,
+      gloss: /matte|rubber|tyre|tire|cushion|strap|wood|fabric|leaves|trunk|brick|tip|wall|roof|leg|seat/.test(t) ? 0.1 : /gloss|glass|screen|lens|window|mesh|body|case|lid/.test(t) ? 0.85 : 0.5,
+      glow: /glow|status light|led|flame|headlight/.test(t) ? 1 : 0
+    };
+  }
+  function glDraw(o, s, W, H) {
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.uniform2f(glLoc.view, W, H);
+    gl.uniform2f(glLoc.centre, s.x, s.y);
+    gl.uniform1f(glLoc.k, s.s);
+    gl.uniformMatrix3fv(glLoc.obj, false, rotation(s.rx, s.ry, s.rz));
+    o.parts.forEach((part) => {
+      if (part.inside && o.open < 0.3) return;
+      if (!part.gl) { // upload once, then the graphics chip does the work
+        const data = glTriangles(part.mesh), buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+        part.gl = { buf: buf, count: data.length / 6 };
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, part.gl.buf);
+      gl.vertexAttribPointer(glLoc.ap, 3, gl.FLOAT, false, 24, 0);
+      gl.vertexAttribPointer(glLoc.an, 3, gl.FLOAT, false, 24, 12);
+      const spread = 1 + o.open * 1.3;
+      gl.uniform3f(glLoc.size, part.size[0], part.size[1], part.size[2]);
+      gl.uniform3f(glLoc.pos, part.pos[0] * spread, part.pos[1] * spread, part.pos[2] * spread);
+      gl.uniformMatrix3fv(glLoc.part, false, rotation(part.rot[0], part.rot[1], part.rot[2]));
+      const c = [1, 3, 5].map((i) => parseInt(part.color.slice(i, i + 2), 16) / 255);
+      gl.uniform3f(glLoc.color, c[0], c[1], c[2]);
+      gl.uniform1f(glLoc.metal, part.mat.metal); gl.uniform1f(glLoc.gloss, part.mat.gloss); gl.uniform1f(glLoc.glow, part.mat.glow);
+      gl.drawArrays(gl.TRIANGLES, 0, part.gl.count);
+    });
+  }
+
+  /* ----- ready-made everyday objects in their real colours ----- */
+  const TYRE = "#17181a", SILVER = "#c3c7cc", WOOD = "#8b5a2b", DARKWOOD = "#6b421f", GLASS = "#22313f", RED = "#b3121b";
+  Object.assign(HOLO_READY, {
+    car: () => [P("body", "roundbox", [2.1, .5, 1], [0, 0, 0], RED), P("window glass", "roundbox", [1.15, .48, .9], [-.12, .4, 0], GLASS), P("roof body", "roundbox", [.8, .1, .86], [-.18, .66, 0], RED)].concat(
+      ...[[-.68, -.5], [-.68, .5], [.68, -.5], [.68, .5]].map((w) => [P("tyre", "cylinder", [.52, .22, .52], [w[0], -.25, w[1]], TYRE, [90, 0, 0]), P("hub", "cylinder", [.28, .24, .28], [w[0], -.25, w[1]], SILVER, [90, 0, 0])]),
+      [-1, 1].map((k) => P("headlight", "sphere", [.08, .12, .2], [1.04, .03, k * .3], "#fff6cf")), [-1, 1].map((k) => P("tail lamp glass", "roundbox", [.05, .1, .2], [-1.05, .05, k * .3], "#ff2a2a"))),
+    house: () => [P("wall", "box", [1.6, 1, 1.2], [0, 0, 0], "#e8d8b8"), P("roof", "pyramid", [1.7, .7, 1.4], [0, .85, 0], "#9c3b25", [0, 45, 0]), P("wood door", "box", [.35, .6, .05], [0, -.2, .62], DARKWOOD),
+      P("window glass", "box", [.3, .3, .05], [.5, .05, .62], "#8ec5e8"), P("window glass", "box", [.3, .3, .05], [-.5, .05, .62], "#8ec5e8"), P("chimney brick", "box", [.2, .5, .2], [.45, .85, 0], "#8a3b2a")],
+    tree: () => [P("trunk", "cylinder", [.28, .9, .28], [0, -.7, 0], DARKWOOD)].concat([[1.4, -.05], [1.1, .4], [.8, .85]].map((c) => P("leaves", "cone", [c[0], .7, c[0]], [0, c[1], 0], "#2f6b2f"))),
+    table: () => [P("wood top", "roundbox", [1.8, .12, 1], [0, .5, 0], WOOD)].concat([[-.8, -.4], [-.8, .4], [.8, -.4], [.8, .4]].map((w) => P("wood leg", "box", [.1, 1, .1], [w[0], -.05, w[1]], DARKWOOD))),
+    chair: () => [P("wood seat", "roundbox", [.9, .12, .9], [0, 0, 0], WOOD), P("wood back", "roundbox", [.9, .9, .1], [0, .5, -.4], WOOD)].concat([[-.38, -.38], [-.38, .38], [.38, -.38], [.38, .38]].map((w) => P("wood leg", "cylinder", [.09, .8, .09], [w[0], -.45, w[1]], DARKWOOD))),
+    rocket: () => [P("body", "cylinder", [.7, 1.6, .7], [0, 0, 0], "#eceef0"), P("nose body", "cone", [.7, .6, .7], [0, 1.1, 0], RED), P("window glass", "sphere", [.28, .28, .1], [0, .3, .36], "#2a6f97"),
+      P("flame", "cone", [.45, .7, .45], [0, -1.15, 0], "#ff8c1a", [180, 0, 0])].concat([[-.45, 0], [.45, 0], [0, -.45], [0, .45]].map((w) => P("fin", "box", [w[0] ? .3 : .06, .5, w[1] ? .3 : .06], [w[0], -.65, w[1]], RED)))
+  });
+
   const HOLO_COLORS = { red: "#f87171", blue: "#38bdf8", green: "#4ade80", yellow: "#fde047", pink: "#f472b6", purple: "#a78bfa", orange: "#fb923c", white: "#ffffff" };
 
   /* ----- placing ----- */
@@ -5177,7 +5292,7 @@ m => m
       { role: "system", content: 'You are an expert product 3D modeller. Build a REALISTIC model of the real object, with its true anatomy and proportions: every visible component (for earbuds: charging case, lid, both buds, stems, ear tips, speaker mesh, microphones, light, port), never a few flat symbols. ' +
         'Output ONLY one JSON object per line, one line per part, 15 to 45 parts, biggest first, no other text:\n{"label":"stem","shape":"tube","path":[[0.4,0.5,0],[0.42,0.2,0.03],[0.4,0,0]],"radius":0.07,"color":"#f1f5f9"}\n{"label":"case","shape":"roundbox","size":[1.5,0.75,0.8],"pos":[0,-0.5,0],"rot":[0,0,0],"color":"#f1f5f9"}\n' +
         'shapes: roundbox (rounded corners), box, sphere (ellipsoid), capsule, cylinder, cone, torus, pyramid, tube (path points + radius, for wires, handles, stems, frames), lathe ("profile":[[radius,y],...] spun around y, plus pos, for bottles, cups, nozzles, tips, wheels). ' +
-        'y is up, +z faces the viewer. size = full width,height,depth. pos = part centre. rot in degrees. cylinder, cone, torus, capsule axes point along y. Keep coordinates between -2 and 2. Parts must touch or fit together. Use the real colors and materials of the object. For anything electronic also include the inside: circuit board, chip, battery, motor, speaker, wiring, with those words in the labels.' },
+        'y is up, +z faces the viewer. size = full width,height,depth. pos = part centre. rot in degrees. cylinder, cone, torus, capsule axes point along y. Keep coordinates between -2 and 2. Parts must touch or fit together. Use true real-world colours exactly as the object looks (black rubber tyres, brown wood, silver metal), never neon or rainbow colours, and add "material": "metal", "gloss", "matte" or "glow" to each line. For anything electronic also include the inside: circuit board, chip, battery, motor, speaker, wiring, with those words in the labels.' },
       { role: "user", content: image ? [{ type: "text", text: idea }, { type: "image_url", image_url: { url: image } }] : idea }
     ] };
     try {
@@ -5270,7 +5385,7 @@ m => m
     const shot = camFrame();
     if (!shot) { camSay("Camera isn't ready yet."); return; }
     camSay("Scanning. Hold it still…");
-    const ask = 'Make a 3D prototype of the main object being held or shown in this photo. Ignore people, hands and background. Match its real shape, proportions and colors. Include the likely inside parts too. Add to every line an "info" key: one short sentence on what that part does. First line only: also add "object":"its name".';
+    const ask = 'Make a 3D prototype of the main object being held or shown in this photo. Ignore people, hands and background. Match its real shape, proportions and exact colours from the photo. Include the likely inside parts too. Add to every line an "info" key: one short sentence on what that part does. First line only: also add "object":"its name".';
     const run = camRun;
     let obj = null, count = 0, problem = "";
     await useAllowedModels();
