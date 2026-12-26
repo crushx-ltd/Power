@@ -5764,17 +5764,16 @@ m => m
     { id: "groqKey", name: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", model: "openai/gpt-oss-120b", cap: 4000 },
     { id: "geminiKey", name: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent", native: true, model: "gemini-3.1-flash-lite", cap: 6000 }
   ];
-  const DEFAULT_KEYS = { geminiKey: "AQ.Ab8RN6J9UWgsSIYMOVzXWdrkt-0VgHaVND1ewCw8RAR8XMeUGw" };
+  const DEFAULT_KEYS = { geminiKey: "AQ.Ab8RN6J9UWgsSIYMOVzXWdrkt-0VgHaVND1ewCw8RAR8XMeUGw", groqKey: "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" };
   if (lsGet("uac_keyVer", 0) !== 2) { lsSet("uac_geminiKey", ""); lsSet("uac_keyVer", 2); }
+  if (lsGet("uac_groqVer", 0) !== 1) { lsSet("uac_groqKey", ""); lsSet("uac_groqVer", 1); }
   const backupKey = (b) => lsGet("uac_" + b.id, "") || DEFAULT_KEYS[b.id] || "";
   const hasAI = () => !!(state.apiKey || BACKUPS.some(backupKey));
   BACKUPS.forEach((b) => { const i = el(b.id); i.value = backupKey(b); i.addEventListener("input", () => lsSet("uac_" + b.id, i.value.trim())); });
-  async function askAI(pool, content, maxTokens) { // OpenRouter first, then Groq, then Gemini (text only)
+  async function askAI(pool, content, maxTokens) { // Groq, then Gemini, then OpenRouter (pictures go to OpenRouter)
     let problem = new Error("Add an AI key in Settings.");
-    if (state.apiKey) try { return await askOpenRouter(pool, content, maxTokens); } catch (e) { problem = e; }
-    if (typeof content !== "string") throw problem;
-    for (const b of BACKUPS.filter(backupKey)) {
-      camSay("Trying " + b.name + "…");
+    for (const b of (typeof content === "string" ? BACKUPS.filter(backupKey) : [])) {
+      camSay("Thinking…");
       try {
         const headers = { "Content-Type": "application/json" };
         if (b.native) headers["x-goog-api-key"] = backupKey(b);
@@ -5790,8 +5789,11 @@ m => m
         if (out) return String(out);
         problem = new Error(b.name + " failed (code " + resp.status + ")" + (data.error && data.error.message ? ": " + data.error.message.slice(0, 120) : ""));
       } catch (e) { problem = new Error(b.name + " could not be reached"); }
+      console.warn(problem.message); // details stay out of the screen
     }
-    throw problem;
+    if (state.apiKey) try { return await askOpenRouter(pool, content, maxTokens); } catch (e) { console.warn(e.message); problem = e; }
+    if (!state.apiKey && !BACKUPS.some(backupKey)) throw problem;
+    throw new Error("AI is busy right now. Try again in a minute.");
   }
   async function askOpenRouter(pool, content, maxTokens) {
     await useAllowedModels();
