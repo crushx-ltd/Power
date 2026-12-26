@@ -5480,13 +5480,15 @@ m => m
       try { const p = JSON.parse(chunk.replace(/,\s*([\]}])/g, "$1")); return p && p.shape ? p : null; } catch (e) { return null; }
     }).filter(Boolean);
   }
+  const MODEL_PROMPT = 'You are an expert product 3D modeller. Build a REALISTIC model of the real object, with its true anatomy and proportions: every visible component (for earbuds: charging case, lid, both buds, stems, ear tips, speaker mesh, microphones, light, port), never a few flat symbols. ' +
+        'Output ONLY one JSON object per line, one line per part, 10 to 28 parts (up to 60 for complex builds), biggest first, no other text:\n{"label":"stem","shape":"tube","path":[[0.4,0.5,0],[0.42,0.2,0.03],[0.4,0,0]],"radius":0.07,"color":"#f1f5f9"}\n{"label":"case","shape":"roundbox","size":[1.5,0.75,0.8],"pos":[0,-0.5,0],"rot":[0,0,0],"color":"#f1f5f9"}\n' +
+        'shapes: roundbox (rounded corners), box, sphere (ellipsoid), capsule, cylinder, cone, torus, pyramid, tube (path points + radius, for wires, handles, stems, frames), lathe ("profile":[[radius,y],...] spun around y, plus pos, for bottles, cups, nozzles, tips, wheels). ' +
+        'y is up, +z faces the viewer. size = full width,height,depth. pos = part centre. rot in degrees. cylinder, cone, torus, capsule axes point along y. Keep coordinates between -2 and 2. Parts must touch or fit together. Use true real-world colours exactly as the object looks (black rubber tyres, brown wood, silver metal), never neon or rainbow colours, and add "material": "metal", "gloss", "matte" or "glow" to each line. For anything electronic also include the inside: circuit board, chip, battery, motor, speaker, wiring, with those words in the labels.' +
+    ' Make it look like a finished engineering prototype: smooth lathe and tube surfaces for bodies, plain boxes only where the real part is boxy; add joints, brackets, bolts, panel seams, vents and lights; left and right sides mirrored exactly; every part physically attached to another, nothing floating or buried.';
   async function holoStream(model, idea, onText, ctl, image) {
     let alarm = setTimeout(() => ctl.abort(), 45000); // silent model: try the next one
     const body = { model: model, provider: { sort: "latency" }, reasoning: { effort: "low" }, max_tokens: 8000, stream: true, messages: [
-      { role: "system", content: 'You are an expert product 3D modeller. Build a REALISTIC model of the real object, with its true anatomy and proportions: every visible component (for earbuds: charging case, lid, both buds, stems, ear tips, speaker mesh, microphones, light, port), never a few flat symbols. ' +
-        'Output ONLY one JSON object per line, one line per part, 10 to 28 parts (up to 60 for complex builds), biggest first, no other text:\n{"label":"stem","shape":"tube","path":[[0.4,0.5,0],[0.42,0.2,0.03],[0.4,0,0]],"radius":0.07,"color":"#f1f5f9"}\n{"label":"case","shape":"roundbox","size":[1.5,0.75,0.8],"pos":[0,-0.5,0],"rot":[0,0,0],"color":"#f1f5f9"}\n' +
-        'shapes: roundbox (rounded corners), box, sphere (ellipsoid), capsule, cylinder, cone, torus, pyramid, tube (path points + radius, for wires, handles, stems, frames), lathe ("profile":[[radius,y],...] spun around y, plus pos, for bottles, cups, nozzles, tips, wheels). ' +
-        'y is up, +z faces the viewer. size = full width,height,depth. pos = part centre. rot in degrees. cylinder, cone, torus, capsule axes point along y. Keep coordinates between -2 and 2. Parts must touch or fit together. Use true real-world colours exactly as the object looks (black rubber tyres, brown wood, silver metal), never neon or rainbow colours, and add "material": "metal", "gloss", "matte" or "glow" to each line. For anything electronic also include the inside: circuit board, chip, battery, motor, speaker, wiring, with those words in the labels.' },
+      { role: "system", content: MODEL_PROMPT },
       { role: "user", content: image ? [{ type: "text", text: idea }, { type: "image_url", image_url: { url: image } }] : idea }
     ] };
     try {
@@ -5553,12 +5555,15 @@ m => m
       camSay("Made " + name);
       return;
     }
-    const saved = lsGet("uac_holoCache", {}) || {};
+    const saved = lsGet("uac_holoCache2", {}) || {};
     const cacheKey = name.toLowerCase();
     if (Object.prototype.hasOwnProperty.call(saved, cacheKey)) { holoAdd({ name: name, parts: saved[cacheKey] }, at); camSay("Made " + name); return; }
     if (!hasAI()) { camSay("Add an AI key in Settings."); return; }
     camSay("Designing " + name + "…");
     const run = camRun;
+    if (BACKUPS.some(backupKey)) {
+      try { await think(name, null); return; } catch (e) { console.warn(e.message); }
+    }
     let obj = null, count = 0, problem = "";
     await useAllowedModels();
     const designers = Array.from(new Set(MODEL_POOLS.code.concat(MODEL_POOLS.vision[0])));
@@ -5579,7 +5584,7 @@ m => m
       if (!obj && /free AI limit is used up/.test(problem)) break;
       if (obj) {
         camSay("Made " + name);
-        if (!problem) { saved[cacheKey] = obj.src; Object.keys(saved).slice(0, -30).forEach((k) => delete saved[k]); lsSet("uac_holoCache", saved); }
+        if (!problem) { saved[cacheKey] = obj.src; Object.keys(saved).slice(0, -30).forEach((k) => delete saved[k]); lsSet("uac_holoCache2", saved); }
         return;
       }
     }
@@ -5761,16 +5766,17 @@ m => m
     });
   }
   const BACKUPS = [
-    { id: "groqKey", name: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", model: "openai/gpt-oss-120b", cap: 4000 },
-    { id: "geminiKey", name: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent", native: true, model: "gemini-3.1-flash-lite", cap: 6000 }
+    { id: "geminiKey", name: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", native: true, cap: 16000 },
+    { id: "geminiKey", name: "Gemini lite", url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent", native: true, cap: 6000 },
+    { id: "groqKey", name: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", model: "openai/gpt-oss-120b", cap: 4000 }
   ];
   const DEFAULT_KEYS = { geminiKey: "AQ.Ab8RN6J9UWgsSIYMOVzXWdrkt-0VgHaVND1ewCw8RAR8XMeUGw", groqKey: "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" };
   if (lsGet("uac_keyVer", 0) !== 2) { lsSet("uac_geminiKey", ""); lsSet("uac_keyVer", 2); }
   if (lsGet("uac_groqVer", 0) !== 1) { lsSet("uac_groqKey", ""); lsSet("uac_groqVer", 1); }
   const backupKey = (b) => lsGet("uac_" + b.id, "") || DEFAULT_KEYS[b.id] || "";
   const hasAI = () => !!(state.apiKey || BACKUPS.some(backupKey));
-  BACKUPS.forEach((b) => { const i = el(b.id); i.value = backupKey(b); i.addEventListener("input", () => lsSet("uac_" + b.id, i.value.trim())); });
-  async function askAI(pool, content, maxTokens) { // Groq, then Gemini, then OpenRouter (pictures go to OpenRouter)
+  BACKUPS.filter((b, n) => BACKUPS.findIndex((x) => x.id === b.id) === n).forEach((b) => { const i = el(b.id); i.value = backupKey(b); i.addEventListener("input", () => lsSet("uac_" + b.id, i.value.trim())); });
+  async function askAI(pool, content, maxTokens) { // Gemini, then Groq, then OpenRouter (pictures go to OpenRouter)
     let problem = new Error("Add an AI key in Settings.");
     for (const b of (typeof content === "string" ? BACKUPS.filter(backupKey) : [])) {
       camSay("Thinking…");
@@ -6064,9 +6070,43 @@ m => m
   }
 
   /* In hologram mode speech never goes to chat: it is a command, an object to build, or ignored. */
+  let fusing = false, unfused = null;
+  async function fuse(a, b) {
+    if (fusing) return;
+    fusing = true;
+    camSay("Fusing " + a.name + " and " + b.name + "…");
+    const run = camRun;
+    const info = (o) => o.name + ": " + JSON.stringify(o.src.slice(0, 30).map((p) => ({ label: p.label, shape: p.shape, size: p.size, pos: p.pos, color: p.color })));
+    try {
+      const text = await askAI("code", MODEL_PROMPT + "\n\nTASK: Engineer ONE new hybrid machine from these two objects, the way Tony Stark would. " +
+        "Do not place them side by side, overlap them or copy both part lists. Pick one as the main body, take only the working components of the other that add its ability, " +
+        "resize them to suit, and redesign the housing, mounts and wiring so it is one coherent product with one colour scheme. Output the complete new model.\n" + info(a) + "\n" + info(b), 16000);
+      const list = holoReadParts(text);
+      if (list.length < 3) throw new Error("Fusion failed. Try again.");
+      if (run !== camRun || !holoObjs.includes(a) || !holoObjs.includes(b)) return;
+      const first = list.shift();
+      const o = holoAdd({ name: a.name + " " + b.name + " hybrid", parts: [first] });
+      unfused = { made: o, from: [a, b] };
+      holoObjs = holoObjs.filter((x) => x !== a && x !== b);
+      holoSel = o; holoPick = null;
+      await grow(o, list);
+    } catch (e) { camSay(e.message); } finally { fusing = false; }
+  }
+  function fuseCommand(t) {
+    if (unfused && /^(split|separate|unfuse|undo fusion)( them| it)?$/.test(t)) {
+      holoObjs = holoObjs.filter((x) => x !== unfused.made).concat(unfused.from);
+      holoSel = unfused.from[1]; unfused = null; camSay("Separated"); return true;
+    }
+    if (!/^(combine|merge|mix|fuse|join)\b/.test(t) || holoObjs.length < 2) return false;
+    const named = holoObjs.filter((o) => t.indexOf(o.name.toLowerCase()) >= 0);
+    const two = named.length >= 2 ? named.slice(-2) : holoObjs.slice(-2);
+    lastDesign = fuse(two[0], two[1]);
+    return true;
+  }
   function holoCommand(text) {
     let t = text.trim().toLowerCase().replace(/[.!?,]+$/, "").replace(/\s+/g, " ");
     t = t.replace(/^((hey|hi|ok|okay|now|so|also|and|please|power|jarvis(?! (mode|style|look)))[, ]+)+/, "").replace(/\s+(please|for me|jarvis|power)$/, "");
+    if (holoOn && fuseCommand(t)) return true;
     const steps = t.split(/(?:,? and then |,? then |; |,? and (?=(?:add|put|make|create|build|open|close|spin|delete)\b))/).filter(Boolean);
     if (holoOn && steps.length > 1) { runSteps(steps).catch((e) => camSay(e.message)); return true; }
     if (holoOn && /solar ?system/.test(t)) return buildCommand(t);
@@ -6137,8 +6177,7 @@ m => m
   async function think(idea, o) { // AI plans any project or addition, then she builds it piece by piece
     camSay("Thinking about " + idea + "…");
     const have = o ? " This already exists: " + JSON.stringify(o.src.slice(0, 60).map((p) => ({ label: p.label, size: p.size, pos: p.pos }))) + ". Output ONLY the NEW parts, placed to fit it." : "";
-    const text = await askAI("code", "You build 3D models. " + (o ? "Add to the project: " : "Build: ") + idea + "." + have +
-      ' Output one JSON object per line, no other text, in build order, at most 40 lines: {"label":"name","shape":"box","size":[w,h,d],"pos":[x,y,z],"rot":[0,0,0],"color":"#888888"}. Shapes: box, roundbox, sphere, cylinder, cone, torus, pyramid, capsule. y is up, coordinates between -2 and 2.', 6000);
+    const text = await askAI("code", MODEL_PROMPT + "\n\nTASK: " + (o ? "Add to the project: " : "Build: ") + idea + "." + have, 16000);
     const list = holoReadParts(text);
     if (!list.length) throw new Error("No parts came back. Try again.");
     if (!o) o = holoAdd({ name: idea, parts: [list.shift()] });
