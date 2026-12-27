@@ -266,7 +266,7 @@ input[type=checkbox],input[type=range]{accent-color:var(--v)}
 @media(prefers-reduced-motion:reduce){#messagesInner>.text-center::before{animation:none}}
 </style>
 <style>#partBar{display:none;position:absolute;right:12px;top:70px;z-index:6;flex-direction:column;gap:8px}#cam.holo #partBar{display:flex}#partBar button{padding:8px 14px}</style>
-<style>#uiStudio{display:none;position:absolute;inset:0;z-index:20;touch-action:none}#uiCanvas{width:100%;height:100%}#uiBar{position:absolute;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom))}#uiBar div{display:flex;gap:6px;overflow-x:auto}#uiBar button{flex:0 0 auto;padding:8px 14px}#uiText{width:100%;margin-bottom:6px;padding:9px 14px;border-radius:999px;background:rgba(8,15,35,.8);color:#fff;border:1px solid #67E8F9;font-size:16px}</style>
+<style>#lesson{display:none;position:absolute;inset:0;z-index:21;flex-direction:column;background:rgba(3,10,25,.55);color:#fff;touch-action:none;padding-top:env(safe-area-inset-top)}#lsCanvas{flex:1;min-height:0;width:100%}#lsBox{padding:10px 12px calc(10px + env(safe-area-inset-bottom))}#lsText{max-height:20vh;overflow:auto;white-space:pre-wrap;line-height:1.45;margin-bottom:6px}#lsBox label{display:flex;gap:8px;font-size:13px}#lsBox label input{flex:1}#lsBox form,#lsBox form+div{display:flex;gap:6px;margin-top:6px}#lsQ{flex:1;min-width:0;border-radius:999px;padding:8px 14px;background:#0B1730;color:#fff;border:1px solid #67E8F9;font-size:16px}#lsBox button{flex:1;padding:8px 12px}#lsForm button{flex:0}</style>
 </head>
 
 m => m
@@ -432,15 +432,15 @@ m => m
   <video id="camVideo" autoplay muted playsinline></video>
   <canvas id="holoGl"></canvas>
   <canvas id="holoCanvas"></canvas>
-  <div id="uiStudio">
-    <canvas id="uiCanvas"></canvas>
-    <div id="uiBar">
-      <input id="uiText" placeholder="Text of selected item">
-      <div><button type="button" data-ui="header">Header</button><button type="button" data-ui="search">Search</button><button type="button" data-ui="post">Post</button><button type="button" data-ui="button">Button</button><button type="button" data-ui="tabs">Tabs</button><button type="button" data-ui="text">Text</button><button type="button" id="uiLogo">Logo</button><button type="button" id="uiTheme">Theme</button><button type="button" id="uiDel">Delete</button><button type="button" id="uiSave">Save PNG</button><button type="button" id="uiClose">Done</button></div>
+  <div id="lesson">
+    <canvas id="lsCanvas"></canvas>
+    <div id="lsBox">
+      <div id="lsText" aria-live="polite"></div>
+      <form id="lsForm"><input id="lsQ" placeholder="Ask your professor"><button>Ask</button></form>
+      <div><button type="button" id="lsBack">Back</button><button type="button" id="lsNext">Next</button><button type="button" id="lsClose">Done</button></div>
     </div>
-    <input type="file" id="uiFile" accept="image/*" hidden>
   </div>
-  <div id="partBar"><button type="button" id="uiOpen">UI Studio</button><button type="button" id="partHide">Hide part</button><button type="button" id="partShow">Show all</button></div>
+  <div id="partBar"><button type="button" id="partHide">Hide part</button><button type="button" id="partShow">Show all</button></div>
   <div class="hud">
     <div style="display:flex;align-items:center;gap:10px"><span id="camStatus" style="flex:1"></span><button id="camStyle" type="button" style="padding:8px 12px">✨</button><button id="camClose" style="padding:8px 16px">✕ Close</button></div>
     <div>
@@ -2763,6 +2763,8 @@ m => m
   }
 
   async function handleSend() {
+    const topic = lessonTopic(el("userInput").value);
+    if (topic) { el("userInput").value = ""; startLesson(topic); return; }
     hideError();
     if (isStreaming) return;
     stopSpeaking();
@@ -3075,7 +3077,7 @@ m => m
             body.provider = { sort: "latency" };
             if (task === "fast") body.reasoning = { effort: "low" };
           }
-          const resp = await orFetch("https://openrouter.ai/api/v1/chat/completions", {
+          const resp = await (n === 0 ? chatFetch : orFetch)("https://openrouter.ai/api/v1/chat/completions", {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
@@ -4746,6 +4748,7 @@ m => m
     return a && b ? (first === "user" ? [a, b] : [b, a]) : null;
   }
   async function camAsk(question, live, both) {
+    if (question && lessonTopic(question)) { startLesson(lessonTopic(question)); return; }
     if (camBusy || !camOpen) return;
     if (!state.apiKey) { camSay("Add your OpenRouter key in Settings."); return; }
     const run = camRun;
@@ -5826,6 +5829,28 @@ m => m
     if (!state.apiKey && !BACKUPS.some(backupKey)) throw problem;
     throw new Error("AI is busy right now. Try again in a minute.");
   }
+  async function chatFetch(url, opts) {
+    const req = JSON.parse(opts.body);
+    const textOnly = req.messages.every((m) => typeof m.content === "string");
+    const asStream = (t) => new Response("data: " + JSON.stringify({ choices: [{ delta: { content: t } }] }) + "\n\ndata: [DONE]\n\n");
+    const gem = BACKUPS.find((b) => b.name === "Gemini lite"), groq = BACKUPS.find((b) => b.name === "Groq");
+    if (textOnly && backupKey(gem)) try {
+      const sys = req.messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+      const r = await fetch(gem.url, { method: "POST", signal: opts.signal, headers: { "Content-Type": "application/json", "x-goog-api-key": backupKey(gem) },
+        body: JSON.stringify({ systemInstruction: sys ? { parts: [{ text: sys }] } : undefined,
+          contents: req.messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
+          generationConfig: { maxOutputTokens: Math.min(req.max_tokens || 2048, 6000) } }) });
+      const d = r.ok ? await r.json() : {};
+      const out = ((((d.candidates || [])[0] || {}).content || {}).parts || []).filter((x) => !x.thought).map((x) => x.text || "").join("");
+      if (out) return asStream(out);
+    } catch (e) { if (opts.signal && opts.signal.aborted) throw e; }
+    if (textOnly && backupKey(groq)) try {
+      const r = await fetch(groq.url, { method: "POST", signal: opts.signal, headers: { "Content-Type": "application/json", Authorization: "Bearer " + backupKey(groq) },
+        body: JSON.stringify({ model: groq.model, messages: req.messages, max_tokens: Math.min(req.max_tokens || 2048, groq.cap), stream: true }) });
+      if (r.ok) return r;
+    } catch (e) { if (opts.signal && opts.signal.aborted) throw e; }
+    return orFetch(url, opts);
+  }
   async function askOpenRouter(pool, content, maxTokens) {
     await useAllowedModels();
     const resp = await orFetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -6047,97 +6072,109 @@ m => m
     if (part) { holoHide(part, true); holoPick = null; camSay("Removed " + part.label + ". Say show all to restore."); return; }
     const o = holoSel; lastRemoved = o; holoRemove(o); camSay("Deleted " + o.name + ". Say undo to restore.");
   }
-  /* ---------------- UI Studio: build a screen with your hands ---------------- */
-  let uiOn = false, uiDark = true, uiItems = [], uiSel = null, uiGrab = null;
-  const uiC = el("uiCanvas"), UW = 360, UH = 720;
-  const UI_DEF = { header: [360, 60, "Home"], search: [328, 44, "Search"], post: [328, 130, "What a launch day."], button: [160, 46, "Post"], tabs: [360, 60, "Home  Search  Alerts  Chat"], text: [220, 36, "Headline"] };
-  const uiView = () => { const r = uiC.getBoundingClientRect(), k = Math.min((r.width - 20) / UW, (r.height - 170) / UH); return { r: r, k: k, x: (r.width - UW * k) / 2, y: 62 }; };
-  const uiPoint = (x, y) => { const v = uiView(); return { x: (x - v.x) / v.k, y: (y - v.y) / v.k }; };
-  const uiHit = (p) => uiItems.slice().reverse().find((i) => Math.abs(p.x - i.x) < i.w * i.s / 2 && Math.abs(p.y - i.y) < i.h * i.s / 2) || null;
-  function uiSelect(i) { uiSel = i; el("uiText").value = i && !i.img ? i.text : ""; }
-  function uiAdd(type, img) {
-    const d = img ? [90, 90 * img.height / img.width, ""] : UI_DEF[type];
-    const y = type === "header" ? 30 : type === "tabs" ? UH - 30 : 120 + (uiItems.length % 5) * 110;
-    const item = { type: type, x: UW / 2, y: y, w: d[0], h: d[1], text: d[2], s: 1, img: img || null };
-    uiItems.push(item); uiSelect(item);
+  /* ---------------- Professor: any topic ---------------- */
+  let lessonOn = false, lsHands = false, lsSteps = [], lsStep = 0, lsObj = null, lsAt = 0, lsSince = 0, lsRun = 0, lsTopic = "";
+  const lsC = el("lsCanvas");
+  const lessonTopic = (t) => { const m = String(t).match(/^\s*(?:(?:hey |please |power |can you |could you )\s*)*(?:teach me|give me a lesson (?:on|about))\s+(?:about )?(.{2,200})/i); return m ? m[1] : null; };
+  const lsSpeak = (t) => { el("lsText").textContent = t; stopSpeaking(); speak(cleanForSpeech(t), () => {}, "neutral"); };
+  function lsGo(n) {
+    if (!lsSteps.length) return;
+    lsStep = Math.max(0, Math.min(lsSteps.length - 1, n));
+    const step = lsSteps[lsStep];
+    lsSince = performance.now();
+    lsHands = step.hands === true; // only she unlocks the gestures
+    if (lsObj) { lsObj.hidden = step.holo !== "open" && step.holo !== "close"; lsObj.openTo = step.holo === "open" ? 1 : 0; }
+    el("lesson").style.background = lsObj && !lsObj.hidden ? "transparent" : "";
+    camSay("Step " + (lsStep + 1) + " of " + lsSteps.length + (lsHands ? " · Your hands are unlocked" : " · Hands locked"));
+    lsSpeak(String(step.say || ""));
   }
-  function uiPaint(g, mark) {
-    const bg = uiDark ? "#000" : "#fff", ink = uiDark ? "#E7E9EA" : "#0F1419", soft = uiDark ? "#202327" : "#EFF3F4";
-    g.fillStyle = bg; g.fillRect(0, 0, UW, UH);
-    g.textBaseline = "middle";
-    const box = (x, y, w, h, r, c) => { g.fillStyle = c; g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h); g.fill(); };
-    uiItems.forEach((i) => {
-      g.save(); g.translate(i.x, i.y); g.scale(i.s, i.s);
-      const w = i.w, h = i.h, l = -w / 2, t = -h / 2;
-      const say = (txt, x, y, font, c, align) => { g.font = font + " system-ui,sans-serif"; g.fillStyle = c; g.textAlign = align || "left"; g.fillText(txt, x, y, w - 24); };
-      if (i.img) g.drawImage(i.img, l, t, w, h);
-      else if (i.type === "header") { box(l, t, w, h, 0, bg); g.fillStyle = soft; g.fillRect(l, h / 2 - 1, w, 1); say(i.text, 0, 0, "700 20px", ink, "center"); }
-      else if (i.type === "search") { box(l, t, w, h, 22, soft); say(i.text, l + 18, 0, "15px", "#71767B"); }
-      else if (i.type === "button") { box(l, t, w, h, h / 2, ink); say(i.text, 0, 0, "700 16px", bg, "center"); }
-      else if (i.type === "post") { box(l, t, w, h, 16, soft); box(l + 12, t + 12, 36, 36, 18, "#71767B"); say("You", l + 58, t + 22, "700 14px", ink); say("@you", l + 58, t + 40, "12px", "#71767B"); say(i.text, l + 14, t + 74, "15px", ink); say("Reply    Repost    Like    Share", l + 14, t + 108, "12px", "#71767B"); }
-      else if (i.type === "tabs") { box(l, t, w, h, 0, bg); g.fillStyle = soft; g.fillRect(l, t, w, 1); const n = i.text.split(/\s+/).filter(Boolean); n.forEach((v, k) => say(v, l + w * (k + 0.5) / n.length, 0, "600 13px", ink, "center")); }
-      else say(i.text, 0, 0, "700 24px", ink, "center");
-      if (mark && i === uiSel) { g.strokeStyle = "#22D3EE"; g.lineWidth = 2 / i.s; g.strokeRect(l - 3, t - 3, w + 6, h + 6); }
-      g.restore();
+  function lsDraw(now) {
+    if (!lessonOn) return;
+    if (!camOpen) { lsClose(); return; }
+    const box = lsC.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    if (lsC.width !== Math.round(box.width * dpr) || lsC.height !== Math.round(box.height * dpr)) { lsC.width = Math.round(box.width * dpr); lsC.height = Math.round(box.height * dpr); }
+    const g = lsC.getContext("2d"), k = Math.min(box.width, box.height) / 100;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, box.width, box.height);
+    g.translate((box.width - 100 * k) / 2, (box.height - 100 * k) / 2); g.scale(k, k);
+    g.lineWidth = 0.6; g.shadowBlur = 8; g.textAlign = "center"; g.font = "4px system-ui";
+    const t = (now - lsSince) / 1000;
+    const arrow = (x, y, x2, y2) => { const a = Math.atan2(y2 - y, x2 - x); g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.lineTo(x2 - 3 * Math.cos(a - 0.5), y2 - 3 * Math.sin(a - 0.5)); g.moveTo(x2, y2); g.lineTo(x2 - 3 * Math.cos(a + 0.5), y2 - 3 * Math.sin(a + 0.5)); g.stroke(); };
+    ((lsSteps[lsStep] || {}).draw || []).slice(0, 40).forEach((d, i) => {
+      const q = Math.min(1, t * 2 - i * 0.6); // shapes appear one after another
+      if (!d || q <= 0) return;
+      const x = +d.x || 0, y = +d.y || 0, x2 = x + ((+d.x2 || 0) - x) * q, y2 = y + ((+d.y2 || 0) - y) * q, r = Math.abs(+d.r || 8);
+      g.strokeStyle = g.fillStyle = g.shadowColor = d.color || "#67E8F9";
+      g.beginPath();
+      if (d.type === "line") { g.moveTo(x, y); g.lineTo(x2, y2); g.stroke(); }
+      else if (d.type === "arrow") arrow(x, y, x2, y2);
+      else if (d.type === "circle") { g.arc(x, y, r, 0, Math.PI * 2 * q); g.stroke(); }
+      else if (d.type === "dot") { g.arc(x, y, Math.min(r, 4), 0, 7); g.fill(); }
+      else if (d.type === "rect") g.strokeRect(x, y, (+d.w || 10) * q, +d.h || 10);
+      else if (d.type === "text") g.fillText(String(d.text || "").slice(0, Math.ceil(40 * q)), x, y, 96);
+      else if (d.type === "orbit") { // moving body with velocity (green) and inward acceleration (pink)
+        g.arc(x, y, r, 0, 7); g.stroke();
+        const a = t * (+d.speed || 1.5), c = Math.cos(a), n = -Math.sin(a), px = x + r * c, py = y + r * n;
+        g.beginPath(); g.arc(px, py, 2.5, 0, 7); g.fill();
+        g.strokeStyle = g.shadowColor = "#4ADE80"; arrow(px, py, px - 14 * Math.sin(a), py - 14 * c);
+        g.strokeStyle = g.shadowColor = "#FB7185"; arrow(px, py, px - 0.6 * r * c, py - 0.6 * r * n);
+      }
     });
+    lsAt = requestAnimationFrame(lsDraw);
   }
-  function uiDrag(p) {
-    if (uiGrab && uiSel) { uiSel.x = p.x + uiGrab.x; uiSel.y = p.y + uiGrab.y; return; }
-    const hit = uiHit(p);
-    if (hit) { uiSelect(hit); uiGrab = { x: hit.x - p.x, y: hit.y - p.y }; }
+  function lsClose() {
+    lessonOn = false; lsHands = false; lsRun++; cancelAnimationFrame(lsAt); stopSpeaking();
+    el("lesson").style.display = "none";
+    if (lsObj) holoObjs = holoObjs.filter((o) => o !== lsObj);
+    lsObj = null; lsSteps = [];
   }
-  function uiLoop() {
-    if (!uiOn) return;
-    if (!camOpen) { uiToggle(false); return; }
-    const v = uiView(), dpr = window.devicePixelRatio || 1;
-    if (uiC.width !== Math.round(v.r.width * dpr)) { uiC.width = Math.round(v.r.width * dpr); uiC.height = Math.round(v.r.height * dpr); }
-    const pins = hands.filter((h) => h.pinch), hr = holoCanvas.getBoundingClientRect();
-    const at = (h) => uiPoint(h.at.x + hr.left - v.r.left, h.at.y + hr.top - v.r.top);
-    if (pins.length === 2 && uiSel) {
-      const d = dist(pins[0].at, pins[1].at) || 1;
-      if (!uiGrab || !uiGrab.d) uiGrab = { d: d, s: uiSel.s, hand: true };
-      uiSel.s = Math.max(0.3, Math.min(4, uiGrab.s * d / uiGrab.d));
-    } else if (pins.length === 1) {
-      if (uiGrab && uiGrab.d) uiGrab = null;
-      uiDrag(at(pins[0]));
-      if (uiGrab) uiGrab.hand = true;
-    } else if (uiGrab && uiGrab.hand) uiGrab = null;
-    const g = uiC.getContext("2d");
-    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, v.r.width, v.r.height);
-    g.save(); g.translate(v.x, v.y); g.scale(v.k, v.k); g.globalAlpha = 0.93; uiPaint(g, true); g.restore();
-    hands.forEach((h) => { g.fillStyle = h.pinch ? "#FDE047" : "#67E8F9"; g.beginPath(); g.arc(h.at.x + hr.left - v.r.left, h.at.y + hr.top - v.r.top, 7, 0, 7); g.fill(); });
-    requestAnimationFrame(uiLoop);
+  async function startLesson(topic) {
+    if (!camOpen) await camOpenView();
+    if (!holoOn) await holoSet(true);
+    if (!camOpen) return;
+    lsClose();
+    const run = lsRun;
+    lsTopic = topic; lessonOn = true;
+    el("lesson").style.display = "flex"; el("lesson").style.background = "";
+    el("lsText").textContent = "Preparing your lesson on " + topic + "…";
+    lsAt = requestAnimationFrame(lsDraw);
+    try {
+      const text = await askAI("code", "You are a real professor giving a full lesson on: " + topic + ". Cover every main idea in order, with everyday examples, a worked problem and a check question at the end. " +
+        'Reply with only JSON: {"model":{"name":"...","parts":[...]},"steps":[{"say":"2 to 4 spoken sentences","draw":[...],"holo":"open","hands":false}]} with 8 to 14 steps. ' +
+        'draw items on a 100 by 100 board (y goes down): {"type":"line"|"arrow","x":,"y":,"x2":,"y2":}, {"type":"circle"|"dot","x":,"y":,"r":}, {"type":"rect","x":,"y":,"w":,"h":}, {"type":"text","x":,"y":,"text":""}, {"type":"orbit","x":,"y":,"r":,"speed":}; each may have "color". ' +
+        'Give every step a clear labelled diagram. "model" is optional: include it only if a 3D object helps. Then "holo" is "open" (show its insides) or "close" (show it whole), else omit holo and leave draw doing the work. Keep draw empty on holo steps. ' +
+        'Set "hands":true only on steps where you invite the student to handle the model. Format for model.parts only: ' + MODEL_PROMPT, 8000);
+      if (run !== lsRun) return;
+      const data = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+      if (!Array.isArray(data.steps) || !data.steps.length) throw new Error("no steps");
+      lsSteps = data.steps;
+      const list = data.model && data.model.parts ? holoReadParts(JSON.stringify(data.model.parts)) : [];
+      if (list.length) {
+        const first = list.shift();
+        lsObj = holoAdd({ name: String(data.model.name || "model"), parts: [first] });
+        await grow(lsObj, list);
+      }
+      if (run === lsRun) lsGo(0);
+    } catch (e) { if (run === lsRun) el("lsText").textContent = "I couldn't prepare that lesson. Tap Done and ask again."; }
   }
-  function uiToggle(on) { uiOn = on; uiGrab = null; el("uiStudio").style.display = on ? "block" : "none"; if (on) uiLoop(); }
-  uiC.addEventListener("pointerdown", (e) => { const r = uiC.getBoundingClientRect(); uiGrab = null; const p = uiPoint(e.clientX - r.left, e.clientY - r.top); uiSelect(uiHit(p)); if (uiSel) uiDrag(p); uiC.setPointerCapture(e.pointerId); });
-  uiC.addEventListener("pointermove", (e) => { if (!uiGrab || uiGrab.hand) return; const r = uiC.getBoundingClientRect(); uiDrag(uiPoint(e.clientX - r.left, e.clientY - r.top)); });
-  uiC.addEventListener("pointerup", () => { uiGrab = null; });
-  el("uiOpen").addEventListener("click", () => uiToggle(true));
-  el("uiClose").addEventListener("click", () => uiToggle(false));
-  el("uiBar").addEventListener("click", (e) => { const t = e.target.dataset.ui; if (t) uiAdd(t); });
-  el("uiText").addEventListener("input", (e) => { if (uiSel && !uiSel.img) uiSel.text = e.target.value; });
-  el("uiTheme").addEventListener("click", () => { uiDark = !uiDark; });
-  el("uiDel").addEventListener("click", () => { uiItems = uiItems.filter((i) => i !== uiSel); uiSelect(null); });
-  el("uiLogo").addEventListener("click", () => el("uiFile").click());
-  el("uiFile").addEventListener("change", (e) => {
-    const f = e.target.files[0]; e.target.value = "";
-    if (!f) return;
-    const img = new Image();
-    img.onload = () => uiAdd("logo", img);
-    img.src = URL.createObjectURL(f);
-  });
-  el("uiSave").addEventListener("click", () => {
-    const c = document.createElement("canvas"); c.width = UW * 3; c.height = UH * 3;
-    const g = c.getContext("2d"); g.scale(3, 3); uiPaint(g, false);
-    c.toBlob(async (blob) => {
-      const file = new File([blob], "ui-design.png", { type: "image/png" });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) {} return; }
-      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
-    });
+  el("lsClose").addEventListener("click", lsClose);
+  el("lsNext").addEventListener("click", () => lsGo(lsStep + 1));
+  el("lsBack").addEventListener("click", () => lsGo(lsStep - 1));
+  el("lsForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const q = el("lsQ").value.trim(), run = lsRun;
+    if (!q || !lsSteps.length) return;
+    el("lsQ").value = ""; el("lsText").textContent = "Thinking…";
+    try {
+      let a = await askAI("code", "You are a professor teaching " + lsTopic + ". You just said: " + lsSteps[lsStep].say + " The student says: " + q +
+        "\nAnswer in at most 5 plain sentences. Student hand gestures are locked. If the student asks to use their hands and it helps learning, end with [HANDS].", 1500);
+      if (run !== lsRun) return;
+      if (a.indexOf("[HANDS]") >= 0) { lsHands = true; camSay("Your hands are unlocked"); a = a.replace("[HANDS]", ""); }
+      lsSpeak(a);
+    } catch (err) { if (run === lsRun) el("lsText").textContent = err.message; }
   });
 
   function starkGestures(now) {
-    if (uiOn) return true; // hands belong to the UI studio
+    if (lessonOn && !lsHands) return true; 
     const three = hands.length === 1 && !hands[0].pinch && [8, 12, 16, 20].filter((i) => dist(hands[0].pts[0], hands[0].pts[i]) > 1.12 * dist(hands[0].pts[0], hands[0].pts[i - 2])).length === 3;
     if (!three && hands.length === 1 && !hands[0].pinch && sizeY !== null && now - twoAt < 350) return true;
     if (three && holoSel) { // three fingers: move the hand to rotate
@@ -6225,6 +6262,7 @@ m => m
     lastCmd = key; lastCmdAt = Date.now();
     let t = text.trim().toLowerCase().replace(/[.!?,]+$/, "").replace(/\s+/g, " ");
     t = t.replace(/^((hey|hi|ok|okay|now|so|also|and|please|power|jarvis(?! (mode|style|look)))[, ]+)+/, "").replace(/\s+(please|for me|jarvis|power)$/, "");
+    if (holoOn && lessonTopic(t)) { startLesson(lessonTopic(t)); return true; }
     if (holoOn && fuseCommand(t)) return true;
     const steps = t.split(/(?:,? and then |,? then |; |,? and (?=(?:add|put|make|create|build|open|close|spin|delete)\b))/).filter(Boolean);
     if (holoOn && steps.length > 1) { runSteps(steps).catch((e) => camSay(e.message)); return true; }
